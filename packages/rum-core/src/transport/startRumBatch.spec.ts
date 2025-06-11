@@ -32,7 +32,6 @@ describe('withheld events through the real batch', () => {
       const batch = startRumBatch(
         configuration,
         lifeCycle,
-        new Observable(),
         noop,
         new Observable(),
         session,
@@ -80,7 +79,6 @@ describe('withheld events through the real batch', () => {
       const batch = startRumBatch(
         mockRumConfiguration(),
         lifeCycle,
-        new Observable(),
         noop,
         new Observable(),
         session,

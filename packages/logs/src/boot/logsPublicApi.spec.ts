@@ -76,7 +76,7 @@ describe('logs entry', () => {
     it('should have the current date, view and global context', () => {
       LOGS.setGlobalContextProperty('foo', 'bar')
 
-      const getCommonContext = startLogs.calls.mostRecent().args[2]
+      const getCommonContext = startLogs.calls.mostRecent().args[1]
       expect(getCommonContext()).toEqual({
         view: {
           referrer: document.referrer,
@@ -192,7 +192,7 @@ describe('logs entry', () => {
         const user = { id: 'foo', name: 'bar', email: 'qux', foo: { bar: 'qux' } }
         logsPublicApi.setUser(user)
 
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().user).toEqual({
           email: 'qux',
           foo: { bar: 'qux' },
@@ -204,7 +204,7 @@ describe('logs entry', () => {
       it('should sanitize predefined properties', () => {
         const user = { id: false, name: 2, email: { bar: 'qux' } }
         logsPublicApi.setUser(user as any)
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().user).toEqual({
           email: '[object Object]',
           id: 'false',
@@ -217,7 +217,7 @@ describe('logs entry', () => {
         logsPublicApi.setUser(user)
         logsPublicApi.clearUser()
 
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().user).toEqual({})
       })
 
@@ -334,7 +334,7 @@ describe('logs entry', () => {
         const account = { id: 'foo', name: 'bar', foo: { bar: 'qux' } }
         logsPublicApi.setAccount(account)
 
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().account).toEqual({
           foo: { bar: 'qux' },
           id: 'foo',
@@ -345,7 +345,7 @@ describe('logs entry', () => {
       it('should sanitize predefined properties', () => {
         const account = { id: false, name: 2 }
         logsPublicApi.setAccount(account as any)
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().account).toEqual({
           id: 'false',
           name: '2',
@@ -357,7 +357,7 @@ describe('logs entry', () => {
         logsPublicApi.setAccount(account)
         logsPublicApi.clearAccount()
 
-        const getCommonContext = startLogs.calls.mostRecent().args[2]
+        const getCommonContext = startLogs.calls.mostRecent().args[1]
         expect(getCommonContext().account).toEqual({})
       })
 

@@ -1,6 +1,5 @@
 import type {
   Observable,
-  TelemetryEvent,
   RawError,
   DeflateEncoderStreamId,
   Encoder,
@@ -14,9 +13,7 @@ import {
   TelemetryService,
   startTelemetry,
   canUseEventBridge,
-  getEventBridge,
   addTelemetryDebug,
-  drainPreStartTelemetry,
 } from '@flashcatcloud/browser-core'
 import type { RumMutationRecord } from '../browser/domMutationObservable'
 import { createDOMMutationObservable } from '../browser/domMutationObservable'
@@ -89,22 +86,6 @@ export function startRum(
 
   lifeCycle.subscribe(LifeCycleEventType.RUM_EVENT_COLLECTED, (event) => sendToExtension('rum', event))
 
-  const telemetry = startRumTelemetry(configuration)
-  telemetry.setContextProvider(() => ({
-    application: {
-      id: configuration.applicationId,
-    },
-    session: {
-      id: session.findTrackedSession()?.id,
-    },
-    view: {
-      id: viewHistory.findView()?.id,
-    },
-    action: {
-      id: actionContexts.findActionId(),
-    },
-  }))
-
   const reportError = (error: RawError) => {
     lifeCycle.notify(LifeCycleEventType.RAW_ERROR_COLLECTED, { error })
     addTelemetryDebug('Error reported to customer', { 'error.message': error.message })
@@ -127,6 +108,16 @@ export function startRum(
   })
   cleanupTasks.push(() => pageActivationSubscription.unsubscribe())
 
+  const telemetry = startTelemetry(
+    TelemetryService.RUM,
+    configuration,
+    reportError,
+    pageMayExitObservable,
+    createEncoder
+  )
+  cleanupTasks.push(telemetry.stop)
+  telemetry.setContextProvider('application.id', () => configuration.applicationId)
+
   // FLASHCAT FORK - under an event bridge the host application owns the session and the stub
   // follows it; either way this page started the manager, so it stops it.
   const session = canUseEventBridge()
@@ -140,6 +131,8 @@ export function startRum(
   const sessionErrorTracking = startSessionErrorTracking(lifeCycle, session, recorderApi)
   cleanupTasks.push(() => sessionErrorTracking.stop())
 
+  telemetry.setContextProvider('session.id', () => session.findTrackedSession()?.id)
+
   if (!canUseEventBridge()) {
     // FLASHCAT FORK - keep the console's sampling rates fresh, at the rhythm the sessions read
     // them: the first request went out before the start, and one more goes out per session
@@ -152,7 +145,6 @@ export function startRum(
     const batch = startRumBatch(
       configuration,
       lifeCycle,
-      telemetry.observable,
       reportError,
       pageMayExitObservable,
       session,
@@ -180,6 +172,7 @@ export function startRum(
   const pageStateHistory = startPageStateHistory(hooks, configuration)
   const viewHistory = startViewHistory(lifeCycle)
   cleanupTasks.push(() => viewHistory.stop())
+  telemetry.setContextProvider('view.id', () => viewHistory.findView()?.id)
   const urlContexts = startUrlContexts(lifeCycle, hooks, locationChangeObservable, location)
   cleanupTasks.push(() => urlContexts.stop())
   const featureFlagContexts = startFeatureFlagContexts(lifeCycle, hooks, configuration)
@@ -210,8 +203,7 @@ export function startRum(
     reportError
   )
   cleanupTasks.push(stopRumEventCollection)
-
-  drainPreStartTelemetry()
+  telemetry.setContextProvider('action.id', () => actionContexts.findActionId())
 
   const {
     addTiming,
@@ -297,15 +289,6 @@ export function startRum(
       cleanupTasks.forEach((task) => task())
     },
   }
-}
-
-function startRumTelemetry(configuration: RumConfiguration) {
-  const telemetry = startTelemetry(TelemetryService.RUM, configuration)
-  if (canUseEventBridge()) {
-    const bridge = getEventBridge<'internal_telemetry', TelemetryEvent>()!
-    telemetry.observable.subscribe((event) => bridge.send('internal_telemetry', event))
-  }
-  return telemetry
 }
 
 export function startRumEventCollection(

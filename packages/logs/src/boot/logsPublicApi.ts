@@ -229,7 +229,7 @@ export function makeLogsPublicApi(startLogsImpl: StartLogs): LogsPublicApi {
       storeContextManager(configuration, accountContextManager, LOGS_STORAGE_KEY, CustomerDataType.Account)
     }
 
-    const startLogsResult = startLogsImpl(initConfiguration, configuration, getCommonContext, trackingConsentState)
+    const startLogsResult = startLogsImpl(configuration, getCommonContext, trackingConsentState)
 
     strategy = createPostStartStrategy(initConfiguration, startLogsResult)
     return startLogsResult
