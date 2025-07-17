@@ -10,6 +10,7 @@ import {
   displayAlreadyInitializedError,
   deepClone,
   createTrackingConsentState,
+  startBufferingData,
 } from '@flashcatcloud/browser-core'
 import type { LogsInitConfiguration } from '../domain/configuration'
 import type { HandlerType } from '../domain/logger'
@@ -217,6 +218,7 @@ export function makeLogsPublicApi(startLogsImpl: StartLogs): LogsPublicApi {
     },
   })
   const trackingConsentState = createTrackingConsentState()
+  const bufferedDataObservable = startBufferingData().observable
 
   function getCommonContext() {
     return buildCommonContext(globalContextManager, userContextManager, accountContextManager)
@@ -229,7 +231,13 @@ export function makeLogsPublicApi(startLogsImpl: StartLogs): LogsPublicApi {
       storeContextManager(configuration, accountContextManager, LOGS_STORAGE_KEY, CustomerDataType.Account)
     }
 
-    const startLogsResult = startLogsImpl(initConfiguration, configuration, getCommonContext, trackingConsentState)
+    const startLogsResult = startLogsImpl(
+      initConfiguration,
+      configuration,
+      getCommonContext,
+      trackingConsentState,
+      bufferedDataObservable
+    )
 
     strategy = createPostStartStrategy(initConfiguration, startLogsResult)
     return startLogsResult

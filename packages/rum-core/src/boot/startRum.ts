@@ -6,6 +6,8 @@ import type {
   Encoder,
   TrackingConsentState,
   Duration,
+  BufferedData,
+  BufferedObservable,
 } from '@flashcatcloud/browser-core'
 import {
   sendToExtension,
@@ -78,6 +80,7 @@ export function startRum(
   // `trackingConsentState` set to "granted".
   trackingConsentState: TrackingConsentState,
   customVitalsState: CustomVitalsState,
+  bufferedDataObservable: BufferedObservable<BufferedData>,
   // FLASHCAT FORK - started before RUM, so that a page with nothing stored could wait for its first
   // answer; `remoteConfigurationWait` is how long it did, and is undefined when it did not.
   remoteConfiguration?: RemoteConfiguration,
@@ -248,7 +251,8 @@ export function startRum(
     }
   }
 
-  const { addError } = startErrorCollection(lifeCycle, configuration)
+  const { addError } = startErrorCollection(lifeCycle, configuration, bufferedDataObservable)
+  bufferedDataObservable.unbuffer()
 
   startRequestCollection(lifeCycle, configuration, session, userContext, accountContext)
 
