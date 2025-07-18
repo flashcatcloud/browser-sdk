@@ -111,12 +111,12 @@ export function startRum(
   const telemetry = startTelemetry(
     TelemetryService.RUM,
     configuration,
+    hooks,
     reportError,
     pageMayExitObservable,
     createEncoder
   )
   cleanupTasks.push(telemetry.stop)
-  telemetry.setContextProvider('application.id', () => configuration.applicationId)
 
   // FLASHCAT FORK - under an event bridge the host application owns the session and the stub
   // follows it; either way this page started the manager, so it stops it.
@@ -130,8 +130,6 @@ export function startRum(
   // them and the release waits for whatever event happens to come next.
   const sessionErrorTracking = startSessionErrorTracking(lifeCycle, session, recorderApi)
   cleanupTasks.push(() => sessionErrorTracking.stop())
-
-  telemetry.setContextProvider('session.id', () => session.findTrackedSession()?.id)
 
   if (!canUseEventBridge()) {
     // FLASHCAT FORK - keep the console's sampling rates fresh, at the rhythm the sessions read
@@ -172,7 +170,6 @@ export function startRum(
   const pageStateHistory = startPageStateHistory(hooks, configuration)
   const viewHistory = startViewHistory(lifeCycle)
   cleanupTasks.push(() => viewHistory.stop())
-  telemetry.setContextProvider('view.id', () => viewHistory.findView()?.id)
   const urlContexts = startUrlContexts(lifeCycle, hooks, locationChangeObservable, location)
   cleanupTasks.push(() => urlContexts.stop())
   const featureFlagContexts = startFeatureFlagContexts(lifeCycle, hooks, configuration)
@@ -203,7 +200,6 @@ export function startRum(
     reportError
   )
   cleanupTasks.push(stopRumEventCollection)
-  telemetry.setContextProvider('action.id', () => actionContexts.findActionId())
 
   const {
     addTiming,

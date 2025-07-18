@@ -1,4 +1,4 @@
-import type { Context, TrackingConsentState } from '@flashcatcloud/browser-core'
+import type { TrackingConsentState } from '@flashcatcloud/browser-core'
 import {
   sendToExtension,
   createPageMayExitObservable,
@@ -24,6 +24,7 @@ import { startReportError } from '../domain/reportError'
 import type { CommonContext } from '../rawLogsEvent.types'
 import { createHooks } from '../domain/hooks'
 import { startRUMInternalContext } from '../domain/contexts/rumInternalContext'
+import { startSessionContext } from '../domain/contexts/sessionContext'
 
 export type StartLogs = typeof startLogs
 export type StartLogsResult = ReturnType<StartLogs>
@@ -49,6 +50,7 @@ export function startLogs(
   const telemetry = startTelemetry(
     TelemetryService.LOGS,
     configuration,
+    hooks,
     reportError,
     pageMayExitObservable,
     createIdentityEncoder
@@ -59,12 +61,9 @@ export function startLogs(
     configuration.sessionStoreStrategyType && !canUseEventBridge() && !willSyntheticsInjectRum()
       ? startLogsSessionManager(configuration, trackingConsentState)
       : startLogsSessionManagerStub(configuration)
-  telemetry.setContextProvider('session.id', () => session.findTrackedSession()?.id)
 
-  const { stop, getRUMInternalContext } = startRUMInternalContext(hooks)
-  telemetry.setContextProvider('application.id', () => getRUMInternalContext()?.application_id)
-  telemetry.setContextProvider('view.id', () => (getRUMInternalContext()?.view as Context)?.id)
-  telemetry.setContextProvider('action.id', () => (getRUMInternalContext()?.user_action as Context)?.id)
+  startSessionContext(hooks, session)
+  const { stop } = startRUMInternalContext(hooks)
 
   startNetworkErrorCollection(configuration, lifeCycle)
   startRuntimeErrorCollection(configuration, lifeCycle)
