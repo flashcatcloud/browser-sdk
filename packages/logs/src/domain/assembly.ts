@@ -1,5 +1,6 @@
 import type { Context, EventRateLimiter, RawError } from '@flashcatcloud/browser-core'
 import {
+  DISCARDED,
   ErrorSource,
   HookNames,
   combine,
@@ -14,7 +15,7 @@ import type { LifeCycle } from './lifeCycle'
 import { LifeCycleEventType } from './lifeCycle'
 import { STATUSES } from './logger'
 import type { LogsSessionManager } from './logsSessionManager'
-import type { DefaultLogsEventAttributes, Hooks } from './hooks'
+import type { Hooks } from './hooks'
 
 export function startLogsAssembly(
   sessionManager: LogsSessionManager,
@@ -56,7 +57,11 @@ export function startLogsAssembly(
 
       const defaultLogsEventAttributes = hooks.triggerHook(HookNames.Assemble, {
         startTime,
-      }) as DefaultLogsEventAttributes
+      })
+
+      if (defaultLogsEventAttributes === DISCARDED) {
+        return
+      }
 
       const log = combine(
         {
