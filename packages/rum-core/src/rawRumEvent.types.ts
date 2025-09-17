@@ -8,8 +8,17 @@ import type {
   RawErrorCause,
   DefaultPrivacyLevel,
   Csp,
+  Context,
 } from '@flashcatcloud/browser-core'
 import type { PageState } from './domain/contexts/pageStateHistory'
+import type {
+  RumActionEvent,
+  RumErrorEvent,
+  RumLongTaskEvent,
+  RumResourceEvent,
+  RumViewEvent,
+  RumVitalEvent,
+} from './rumEvent.types'
 
 export const enum RumEventType {
   ACTION = 'action',
@@ -19,6 +28,16 @@ export const enum RumEventType {
   RESOURCE = 'resource',
   VITAL = 'vital',
 }
+
+export type AssembledRumEvent = (
+  | RumViewEvent
+  | RumActionEvent
+  | RumResourceEvent
+  | RumErrorEvent
+  | RumVitalEvent
+  | RumLongTaskEvent
+) &
+  Context
 
 export const enum RumLongTaskEntryType {
   LONG_TASK = 'long-task',

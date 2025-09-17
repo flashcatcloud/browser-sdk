@@ -1,6 +1,5 @@
-import type { Context } from '@flashcatcloud/browser-core'
 import { registerCleanupTask } from '@flashcatcloud/browser-core/test'
-import type { RumEvent } from '../rumEvent.types'
+import type { AssembledRumEvent } from '../rawRumEvent.types'
 import { createRumSessionManagerMock, noopRecorderApi } from '../../test'
 import type { RecorderApi } from '../boot/rumPublicApi'
 import { LifeCycle, LifeCycleEventType } from './lifeCycle'
@@ -19,7 +18,7 @@ describe('startSessionErrorTracking', () => {
     // reads it before checking the type
     const event = (type === 'error'
       ? { type, session: { id: 'session-id' }, view: { id: 'view-id' }, error: { source } }
-      : { type }) as unknown as RumEvent & Context
+      : { type }) as unknown as AssembledRumEvent
     lifeCycle.notify(LifeCycleEventType.RUM_EVENT_COLLECTED, event)
     return event
   }
@@ -46,7 +45,7 @@ describe('startSessionErrorTracking', () => {
       type: 'error',
       session: { id: 'previous-session' },
       error: { source: 'custom' },
-    } as unknown as RumEvent & Context)
+    } as unknown as AssembledRumEvent)
     expect(setSessionHasErrorSpy).not.toHaveBeenCalled()
     collect('error')
     expect(setSessionHasErrorSpy).toHaveBeenCalledOnceWith('session-id')
@@ -56,7 +55,7 @@ describe('startSessionErrorTracking', () => {
     lifeCycle.notify(LifeCycleEventType.RUM_EVENT_COLLECTED, {
       type: 'error',
       error: { source: 'custom' },
-    } as unknown as RumEvent & Context)
+    } as unknown as AssembledRumEvent)
     expect(setSessionHasErrorSpy).not.toHaveBeenCalled()
   })
 
