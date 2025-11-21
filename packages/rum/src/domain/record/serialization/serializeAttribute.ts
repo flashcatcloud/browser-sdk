@@ -34,6 +34,8 @@ export function serializeAttribute(
       case 'title':
       case 'alt':
       case 'placeholder':
+      case 'aria-label':
+      case 'name':
         return CENSORED_STRING_MARK
     }
 
