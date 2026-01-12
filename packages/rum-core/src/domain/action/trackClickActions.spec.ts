@@ -6,6 +6,7 @@ import {
   relativeNow,
   DefaultPrivacyLevel,
   Observable,
+  PageExitReason,
 } from '@flashcatcloud/browser-core'
 import type { Clock } from '@flashcatcloud/browser-core/test'
 import { createNewEvent, mockClock } from '@flashcatcloud/browser-core/test'
@@ -217,6 +218,21 @@ describe('trackClickActions', () => {
 
     expect(events.length).toBe(1)
     expect(events[0].duration).toBe((2 * BEFORE_PAGE_ACTIVITY_VALIDATION_DELAY) as Duration)
+  })
+
+  it('ongoing click action is stopped on page exit', () => {
+    startClickActionsTracking()
+    emulateClick()
+
+    clock.tick(12)
+
+    lifeCycle.notify(LifeCycleEventType.PAGE_MAY_EXIT, {
+      reason: PageExitReason.HIDDEN,
+    })
+
+    expect(events.length).toBe(1)
+    expect(events[0].duration).toBe(12 as Duration)
+    expect(events[0].frustrationTypes).toEqual([])
   })
 
   it('collect click actions even if another one is ongoing', () => {
