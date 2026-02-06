@@ -142,6 +142,10 @@ export type RumActionEvent = CommonProperties &
            */
           readonly selector?: string
           /**
+           * Mobile-only: a globally unique and stable identifier for this UI element, computed as the hash of the element's path (32 lowercase hex characters). Used to correlate actions with mobile session replay wireframes.
+           */
+          readonly permanent_id?: string
+          /**
            * Width of the target element (in pixels)
            */
           readonly width?: number
@@ -529,15 +533,15 @@ export type RumLongTaskEvent = CommonProperties &
        */
       readonly blocking_duration?: number
       /**
-       * Start time of the rendering cycle, which includes requestAnimationFrame callbacks, style and layout calculation, resize observer and intersection observer callbacks
+       * Time difference (in ns) between the timeOrigin and the start time of the rendering cycle, which includes requestAnimationFrame callbacks, style and layout calculation, resize observer and intersection observer callbacks
        */
       readonly render_start?: number
       /**
-       * Start time of the time period spent in style and layout calculations
+       * Time difference (in ns) between the timeOrigin and the start time of the time period spent in style and layout calculations
        */
       readonly style_and_layout_start?: number
       /**
-       * Start time of of the first UI event (mouse/keyboard and so on) to be handled during the course of this frame
+       * Time difference (in ns) between the timeOrigin and the start time of of the first UI event (mouse/keyboard and so on) to be handled during the course of this frame
        */
       readonly first_ui_event_timestamp?: number
       /**
@@ -832,7 +836,7 @@ export type RumResourceEvent = CommonProperties &
         /**
          * Type of the GraphQL operation
          */
-        readonly operationType: 'query' | 'mutation' | 'subscription'
+        readonly operationType?: 'query' | 'mutation' | 'subscription'
         /**
          * Name of the GraphQL operation
          */
@@ -845,6 +849,42 @@ export type RumResourceEvent = CommonProperties &
          * String representation of the operation variables
          */
         variables?: string
+        /**
+         * Number of GraphQL errors in the response
+         */
+        readonly error_count?: number
+        /**
+         * Array of GraphQL errors from the response
+         */
+        readonly errors?: {
+          /**
+           * Error message
+           */
+          readonly message: string
+          /**
+           * Error code (used by some providers)
+           */
+          readonly code?: string
+          /**
+           * Array of error locations in the GraphQL query
+           */
+          readonly locations?: {
+            /**
+             * Line number where the error occurred
+             */
+            readonly line: number
+            /**
+             * Column number where the error occurred
+             */
+            readonly column: number
+            [k: string]: unknown
+          }[]
+          /**
+           * Path to the field that caused the error
+           */
+          readonly path?: (string | number)[]
+          [k: string]: unknown
+        }[]
         [k: string]: unknown
       }
       [k: string]: unknown
@@ -920,50 +960,62 @@ export type RumViewEvent = CommonProperties &
        */
       readonly time_spent: number
       /**
+       * @deprecated
        * Duration in ns to the first rendering (deprecated in favor of `view.performance.fcp.timestamp`)
        */
       readonly first_contentful_paint?: number
       /**
+       * @deprecated
        * Duration in ns to the largest contentful paint (deprecated in favor of `view.performance.lcp.timestamp`)
        */
       readonly largest_contentful_paint?: number
       /**
+       * @deprecated
        * CSS selector path of the largest contentful paint element (deprecated in favor of `view.performance.lcp.target_selector`)
        */
       readonly largest_contentful_paint_target_selector?: string
       /**
+       * @deprecated
        * Duration in ns of the first input event delay (deprecated in favor of `view.performance.fid.duration`)
        */
       readonly first_input_delay?: number
       /**
+       * @deprecated
        * Duration in ns to the first input (deprecated in favor of `view.performance.fid.timestamp`)
        */
       readonly first_input_time?: number
       /**
+       * @deprecated
        * CSS selector path of the first input target element (deprecated in favor of `view.performance.fid.target_selector`)
        */
       readonly first_input_target_selector?: string
       /**
+       * @deprecated
        * Longest duration in ns between an interaction and the next paint (deprecated in favor of `view.performance.inp.duration`)
        */
       readonly interaction_to_next_paint?: number
       /**
+       * @deprecated
        * Duration in ns between start of the view and start of the INP (deprecated in favor of `view.performance.inp.timestamp`)
        */
       readonly interaction_to_next_paint_time?: number
       /**
+       * @deprecated
        * CSS selector path of the interacted element corresponding to INP (deprecated in favor of `view.performance.inp.target_selector`)
        */
       readonly interaction_to_next_paint_target_selector?: string
       /**
+       * @deprecated
        * Total layout shift score that occurred on the view (deprecated in favor of `view.performance.cls.score`)
        */
       readonly cumulative_layout_shift?: number
       /**
+       * @deprecated
        * Duration in ns between start of the view and start of the largest layout shift contributing to CLS (deprecated in favor of `view.performance.cls.timestamp`)
        */
       readonly cumulative_layout_shift_time?: number
       /**
+       * @deprecated
        * CSS selector path of the first element (in document order) of the largest layout shift contributing to CLS (deprecated in favor of `view.performance.cls.target_selector`)
        */
       readonly cumulative_layout_shift_target_selector?: string
@@ -1279,116 +1331,82 @@ export type RumViewEvent = CommonProperties &
     }
     [k: string]: unknown
   }
+export type RumVitalEvent = RumVitalDurationEvent | RumVitalOperationStepEvent
 /**
- * Schema of all properties of a Vital event
+ * Schema for a duration vital event.
  */
-export type RumVitalEvent = CommonProperties &
-  ViewContainerSchema & {
+export type RumVitalDurationEvent = RumVitalEventCommonProperties & {
+  /**
+   * Vital properties
+   */
+  readonly vital?: {
     /**
-     * RUM event type
+     * Type of the vital.
      */
-    readonly type: 'vital'
-    readonly vital: DurationProperties | AppLaunchProperties | FeatureOperationProperties
+    readonly type: 'duration'
     /**
-     * Internal properties
+     * Duration of the vital in nanoseconds.
      */
-    readonly _dd?: {
-      /**
-       * Internal vital properties
-       */
-      readonly vital?: {
-        /**
-         * Whether the value of the vital is computed by the SDK (as opposed to directly provided by the customer)
-         */
-        readonly computed_value?: boolean
-        [k: string]: unknown
-      }
-      [k: string]: unknown
-    }
+    readonly duration: number
     [k: string]: unknown
   }
-/**
- * Duration properties of a Vital event
- */
-export type DurationProperties = VitalCommonProperties & {
-  /**
-   * Type of the vital.
-   */
-  readonly type: 'duration'
-  /**
-   * Duration of the vital in nanoseconds.
-   */
-  readonly duration: number
   [k: string]: unknown
 }
 /**
  * Schema of common properties for a Vital event
  */
-export type VitalCommonProperties = {
-  /**
-   * UUID of the vital
-   */
-  readonly id: string
-  /**
-   * Name of the vital, as it is also used as facet path for its value, it must contain only letters, digits, or the characters - _ . @ $
-   */
-  readonly name?: string
-  /**
-   * Description of the vital. It can be used as a secondary identifier (URL, React component name...)
-   */
-  readonly description?: string
-  [k: string]: unknown
-}
+export type RumVitalEventCommonProperties = CommonProperties &
+  ViewContainerSchema & {
+    /**
+     * RUM event type
+     */
+    readonly type: 'vital'
+    /**
+     * Vital properties
+     */
+    readonly vital: {
+      /**
+       * UUID of the vital
+       */
+      readonly id: string
+      /**
+       * Name of the vital, as it is also used as facet path for its value, it must contain only letters, digits, or the characters - _ . @ $
+       */
+      readonly name?: string
+      /**
+       * Description of the vital. It can be used as a secondary identifier (URL, React component name...)
+       */
+      readonly description?: string
+      [k: string]: unknown
+    }
+    [k: string]: unknown
+  }
 /**
- * Schema for app launch metrics.
+ * Schema for a vital operation step event.
  */
-export type AppLaunchProperties = VitalCommonProperties & {
+export type RumVitalOperationStepEvent = RumVitalEventCommonProperties & {
   /**
-   * Type of the vital.
+   * Vital properties
    */
-  readonly type: 'app_launch'
-  /**
-   * The metric of the app launch.
-   */
-  readonly app_launch_metric: 'ttid' | 'ttfd'
-  /**
-   * Duration of the vital in nanoseconds.
-   */
-  readonly duration: number
-  /**
-   * The type of the app launch.
-   */
-  readonly startup_type?: 'cold_start' | 'warm_start'
-  /**
-   * Whether the app launch was prewarmed.
-   */
-  readonly is_prewarmed?: boolean
-  /**
-   * If the app launch had a saved instance state bundle.
-   */
-  readonly has_saved_instance_state_bundle?: boolean
-  [k: string]: unknown
-}
-/**
- * Schema for a feature operation.
- */
-export type FeatureOperationProperties = VitalCommonProperties & {
-  /**
-   * Type of the vital.
-   */
-  readonly type: 'operation_step'
-  /**
-   * Optional key to distinguish between multiple operations of the same name running in parallel (e.g., 'photo_upload' with keys 'profile_pic' vs 'cover')
-   */
-  readonly operation_key?: string
-  /**
-   * Type of the step that triggered the vital, if applicable
-   */
-  readonly step_type?: 'start' | 'update' | 'retry' | 'end'
-  /**
-   * Reason for the failure of the step, if applicable
-   */
-  readonly failure_reason?: 'error' | 'abandoned' | 'other'
+  readonly vital?: {
+    /**
+     * Type of the vital.
+     */
+    readonly type: 'operation_step'
+    /**
+     * Optional key to distinguish between multiple operations of the same name running in parallel (e.g., 'photo_upload' with keys 'profile_pic' vs 'cover')
+     */
+    readonly operation_key?: string
+    /**
+     * Type of the step that triggered the vital, if applicable
+     */
+    readonly step_type: 'start' | 'update' | 'retry' | 'end'
+    /**
+     * Reason for the failure of the step, if applicable
+     */
+    readonly failure_reason?: 'error' | 'abandoned' | 'other'
+    [k: string]: unknown
+  }
   [k: string]: unknown
 }
 
@@ -1464,6 +1482,7 @@ export interface CommonProperties {
     | 'roku'
     | 'unity'
     | 'kotlin-multiplatform'
+    | 'electron'
   /**
    * View properties
    */
@@ -1682,6 +1701,18 @@ export interface CommonProperties {
      * Current screen brightness level (0.0 to 1.0).
      */
     readonly brightness_level?: number
+    /**
+     * Number of logical CPU cores available for scheduling on the device at runtime, as reported by the operating system.
+     */
+    readonly logical_cpu_count?: number
+    /**
+     * Total RAM in megabytes
+     */
+    readonly total_ram?: number
+    /**
+     * Whether the device is considered a low RAM device (Android)
+     */
+    readonly is_low_ram?: boolean
     [k: string]: unknown
   }
   /**
@@ -1726,9 +1757,13 @@ export interface CommonProperties {
        */
       readonly session_replay_sample_rate?: number
       /**
-       * The percentage of views profiled
+       * The percentage of sessions profiled
        */
       readonly profiling_sample_rate?: number
+      /**
+       * The percentage of sessions with traced resources
+       */
+      readonly trace_sample_rate?: number
       [k: string]: unknown
     }
     /**
@@ -1789,6 +1824,7 @@ export interface ViewContainerSchema {
       | 'roku'
       | 'unity'
       | 'kotlin-multiplatform'
+      | 'electron'
     [k: string]: unknown
   }
   [k: string]: unknown
@@ -1876,6 +1912,10 @@ export interface StreamSchema {
      * how much did the media progress since the last context update (in ms)
      */
     watch_time?: number
+    /**
+     * Percentage of amount of time watched relative to its total duration
+     */
+    completion_percent?: number
     [k: string]: unknown
   }
   [k: string]: unknown
@@ -1994,6 +2034,24 @@ export interface ViewPerformanceData {
      * URL of the largest contentful paint element
      */
     resource_url?: string
+    /**
+     * Sub-parts of the LCP
+     */
+    sub_parts?: {
+      /**
+       * Time between first_byte and the loading start of the resource associated with the LCP
+       */
+      readonly load_delay: number
+      /**
+       * Time to takes to load the resource attached to the LCP
+       */
+      readonly load_time: number
+      /**
+       * Time between the LCP resource finishes loading and the LCP element is fully rendered
+       */
+      readonly render_delay: number
+      [k: string]: unknown
+    }
     [k: string]: unknown
   }
   /**

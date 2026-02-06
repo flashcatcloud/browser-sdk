@@ -218,6 +218,10 @@ export type TelemetryConfigurationEvent = CommonTelemetryProperties & {
        */
       use_track_graph_ql_payload?: boolean
       /**
+       * Whether GraphQL response errors tracking is used for at least one GraphQL endpoint
+       */
+      use_track_graph_ql_response_errors?: boolean
+      /**
        * A list of selected tracing propagators
        */
       selected_tracing_propagators?: ('datadog' | 'b3' | 'b3multi' | 'tracecontext')[]
@@ -467,6 +471,10 @@ export type TelemetryConfigurationEvent = CommonTelemetryProperties & {
        * Whether trace baggage is propagated to child spans
        */
       propagate_trace_baggage?: boolean
+      /**
+       * Whether the beta encode cookie options is enabled
+       */
+      beta_encode_cookie_options?: boolean
       [k: string]: unknown
     }
     [k: string]: unknown
@@ -520,6 +528,7 @@ export type TelemetryCommonFeaturesUsage =
   | ClearAccount
   | AddFeatureFlagEvaluation
   | AddOperationStepVital
+  | GraphQLRequest
 /**
  * Schema of browser specific features usage
  */
@@ -531,7 +540,7 @@ export type TelemetryBrowserFeaturesUsage =
 /**
  * Schema of mobile specific features usage
  */
-export type TelemetryMobileFeaturesUsage = AddViewLoadingTime
+export type TelemetryMobileFeaturesUsage = AddViewLoadingTime | TrackWebView
 
 /**
  * Schema of common properties of Telemetry events
@@ -562,7 +571,15 @@ export interface CommonTelemetryProperties {
   /**
    * The source of this event
    */
-  readonly source: 'android' | 'ios' | 'browser' | 'flutter' | 'react-native' | 'unity' | 'kotlin-multiplatform'
+  readonly source:
+    | 'android'
+    | 'ios'
+    | 'browser'
+    | 'flutter'
+    | 'react-native'
+    | 'unity'
+    | 'kotlin-multiplatform'
+    | 'electron'
   /**
    * The version of the SDK generating the telemetry event
    */
@@ -632,6 +649,18 @@ export interface CommonTelemetryProperties {
        * Model of the device
        */
       model?: string
+      /**
+       * Number of logical CPU cores available for scheduling on the device at runtime, as reported by the operating system.
+       */
+      readonly logical_cpu_count?: number
+      /**
+       * Total RAM in megabytes
+       */
+      readonly total_ram?: number
+      /**
+       * Whether the device is considered a low RAM device (Android)
+       */
+      readonly is_low_ram?: boolean
       [k: string]: unknown
     }
     /**
@@ -841,9 +870,16 @@ export interface AddOperationStepVital {
    */
   feature: 'add-operation-step-vital'
   /**
-   * Feature operations action type
+   * Operations step type
    */
   action_type: 'start' | 'succeed' | 'fail'
+  [k: string]: unknown
+}
+export interface GraphQLRequest {
+  /**
+   * GraphQL request detected
+   */
+  feature: 'graphql-request'
   [k: string]: unknown
 }
 export interface StartSessionReplayRecording {
@@ -895,5 +931,12 @@ export interface AddViewLoadingTime {
    * Whether the loading time was overwritten
    */
   overwritten: boolean
+  [k: string]: unknown
+}
+export interface TrackWebView {
+  /**
+   * trackWebView API
+   */
+  feature: 'trackWebView'
   [k: string]: unknown
 }
