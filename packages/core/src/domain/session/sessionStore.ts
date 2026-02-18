@@ -202,6 +202,9 @@ export function startSessionStore<TrackingType extends string>(
     // judged with no deadline at all -- which now reads as expired and would stop any session
     // from ever establishing. Upstream does the same inside its own expandOrRenew.
     expandSessionState(sessionState)
+    if (configuration.trackAnonymousUser && !sessionState.anonymousId) {
+      sessionState.anonymousId = generateUUID()
+    }
   }
 
   function hasSessionInCache() {
