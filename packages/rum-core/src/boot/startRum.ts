@@ -207,6 +207,7 @@ export function startRum(
 
   const {
     addTiming,
+    setLoadingTime,
     startView,
     setViewName,
     setViewContext,
@@ -261,6 +262,7 @@ export function startRum(
     addAction,
     addError,
     addTiming,
+    setLoadingTime,
     addFeatureFlagEvaluation: featureFlagContexts.addFeatureFlagEvaluation,
     startView,
     setViewContext,
