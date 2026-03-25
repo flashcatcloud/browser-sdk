@@ -6,8 +6,6 @@ import {
   relativeToClocks,
   relativeNow,
   resetExperimentalFeatures,
-  addExperimentalFeatures,
-  ExperimentalFeature,
 } from '@flashcatcloud/browser-core'
 
 import type { Clock } from '@flashcatcloud/browser-core/test'
@@ -392,9 +390,6 @@ describe('view metrics', () => {
   let notifyPerformanceEntries: (entries: RumPerformanceEntry[]) => void
 
   beforeEach(() => {
-    addExperimentalFeatures([ExperimentalFeature.LCP_SUBPARTS])
-    registerCleanupTask(resetExperimentalFeatures)
-
     clock = mockClock()
     ;({ notifyPerformanceEntries } = mockPerformanceObserver())
     viewTest = setupViewTest({ lifeCycle })

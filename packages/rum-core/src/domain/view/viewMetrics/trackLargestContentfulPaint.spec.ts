@@ -1,10 +1,5 @@
 import type { RelativeTime } from '@flashcatcloud/browser-core'
-import {
-  DOM_EVENT,
-  ExperimentalFeature,
-  addExperimentalFeatures,
-  resetExperimentalFeatures,
-} from '@flashcatcloud/browser-core'
+import { DOM_EVENT } from '@flashcatcloud/browser-core'
 import type { Clock } from '@flashcatcloud/browser-core/test'
 import {
   setPageVisibility,
@@ -84,9 +79,6 @@ describe('trackLargestContentfulPaint', () => {
   }
 
   beforeEach(() => {
-    addExperimentalFeatures([ExperimentalFeature.LCP_SUBPARTS])
-    registerCleanupTask(resetExperimentalFeatures)
-
     lcpCallback = jasmine.createSpy()
     eventTarget = document.createElement('div') as unknown as Window
     // Mock clock and advance time so that responseStart: 789 passes the sanitizeFirstByte check
