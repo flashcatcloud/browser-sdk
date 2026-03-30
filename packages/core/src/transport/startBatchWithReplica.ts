@@ -61,6 +61,7 @@ export function startBatchWithReplica<T extends Context>(
       replicaBatch?.flushController.flush(reason)
     },
     flushObservable: primaryBatch.flushController.flushObservable,
+    preparePageExitFlushObservable: primaryBatch.flushController.preparePageExitFlushObservable,
 
     add(message: T, replicated = true) {
       primaryBatch.add(message)

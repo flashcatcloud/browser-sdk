@@ -19,6 +19,7 @@ import type { BrowserSegmentMetadataAndSegmentSizes } from '@flashcatcloud/brows
 type BaseIntakeRequest = {
   isBridge: boolean
   encoding: string | null
+  transport: string | null
 }
 
 export type LogsIntakeRequest = {

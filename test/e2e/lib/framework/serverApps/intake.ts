@@ -17,6 +17,7 @@ interface IntakeRequestInfos {
   isBridge: boolean
   intakeType: IntakeRequest['intakeType']
   encoding: string | null
+  transport: string | null
 }
 
 export function createIntakeServerApp(intakeRegistry: IntakeRegistry) {
@@ -59,12 +60,19 @@ function computeIntakeRequestInfos(req: express.Request): IntakeRequestInfos {
   const { pathname, searchParams } = new URL(ddforward, 'https://example.org')
 
   const encoding = req.headers['content-encoding'] || searchParams.get('dd-evp-encoding')
+  const transport =
+    searchParams
+      .get('ddtags')
+      ?.split(',')
+      .find((tag) => tag.startsWith('api:'))
+      ?.slice('api:'.length) ?? null
 
   if (req.query.bridge === 'true') {
     const eventType = req.query.event_type
     return {
       isBridge: true,
       encoding,
+      transport,
       intakeType: eventType === 'log' ? 'logs' : eventType === 'record' ? 'replay' : 'rum',
     }
   }
@@ -80,6 +88,7 @@ function computeIntakeRequestInfos(req: express.Request): IntakeRequestInfos {
   return {
     isBridge: false,
     encoding,
+    transport,
     intakeType,
   }
 }

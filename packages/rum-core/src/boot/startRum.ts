@@ -96,15 +96,6 @@ export function startRum(
   }
 
   const pageMayExitObservable = createPageMayExitObservable(configuration)
-  // Subscribed before the batch below, and it has to stay that way. The batch flushes on this same
-  // observable, and observers run in the order they subscribed - so the withheld event buffer, which
-  // releases on the lifecycle notification raised here, has to get its events into the batch before
-  // the flush that is the page's last chance to send them. The same holds for the session expiry
-  // relay in `startRumSessionManager`, which the session manager registers just below.
-  const pageMayExitSubscription = pageMayExitObservable.subscribe((event) => {
-    lifeCycle.notify(LifeCycleEventType.PAGE_MAY_EXIT, event)
-  })
-  cleanupTasks.push(() => pageMayExitSubscription.unsubscribe())
 
   const pageActivationObservable = createPageActivationObservable(configuration)
   const pageActivationSubscription = pageActivationObservable.subscribe(() => {
@@ -154,10 +145,18 @@ export function startRum(
       recorderApi,
       trackingConsentState
     )
+    const preparePageExitSubscription = batch.preparePageExitFlushObservable.subscribe((reason) => {
+      lifeCycle.notify(LifeCycleEventType.PAGE_MAY_EXIT, { reason })
+    })
+    cleanupTasks.push(() => preparePageExitSubscription.unsubscribe())
     cleanupTasks.push(() => batch.stop())
     startCustomerDataTelemetry(configuration, telemetry, lifeCycle, batch.flushObservable)
   } else {
     startRumEventBridge(lifeCycle)
+    const pageMayExitSubscription = pageMayExitObservable.subscribe((event) => {
+      lifeCycle.notify(LifeCycleEventType.PAGE_MAY_EXIT, event)
+    })
+    cleanupTasks.push(() => pageMayExitSubscription.unsubscribe())
   }
 
   const domMutationObservable = createDOMMutationObservable()
