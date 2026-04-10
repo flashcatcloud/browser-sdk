@@ -15,7 +15,12 @@ import type { Configuration } from '../configuration'
 import type { TrackingConsentState } from '../trackingConsent'
 import { TrackingConsent, createTrackingConsentState } from '../trackingConsent'
 import type { SessionManager } from './sessionManager'
-import { startSessionManager, stopSessionManager, VISIBILITY_CHECK_DELAY } from './sessionManager'
+import {
+  startSessionManager,
+  stopSessionManager,
+  TRACKED_SESSION_MAX_AGE,
+  VISIBILITY_CHECK_DELAY,
+} from './sessionManager'
 import { SESSION_EXPIRATION_DELAY, SESSION_TIME_OUT_DELAY, SessionPersistence } from './sessionConstants'
 import type { SessionStoreStrategyType } from './storeStrategies/sessionStoreStrategy'
 import { SESSION_STORE_KEY } from './storeStrategies/sessionStoreStrategy'
@@ -666,6 +671,16 @@ describe('startSessionManager', () => {
       trackingConsentState.update(TrackingConsent.NOT_GRANTED)
 
       expect(session.anonymousId).toBeUndefined()
+    })
+  })
+
+  describe('session age limit', () => {
+    it('should return undefined when the session is older than TRACKED_SESSION_MAX_AGE', () => {
+      const sessionManager = startSessionManagerWithDefaults()
+
+      clock.tick(TRACKED_SESSION_MAX_AGE + 1)
+
+      expect(sessionManager.findSession(undefined, { returnInactive: true })).toBeUndefined()
     })
   })
 

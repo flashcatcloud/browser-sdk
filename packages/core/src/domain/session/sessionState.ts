@@ -1,5 +1,6 @@
 import { isEmptyObject } from '../../tools/utils/objectUtils'
 import { objectEntries } from '../../tools/utils/polyfills'
+import type { TimeStamp } from '../../tools/utils/timeUtils'
 import { dateNow } from '../../tools/utils/timeUtils'
 import type { Configuration } from '../configuration'
 import { SESSION_EXPIRATION_DELAY, SESSION_TIME_OUT_DELAY } from './sessionConstants'
@@ -49,6 +50,11 @@ export function isSessionStarted(session: SessionState) {
  * pages and multi-tab scenarios", #4531); their SessionManager rewrite makes the commit itself
  * unmergeable here, so only the rule is carried over.
  */
+export function getCreatedDate(state: SessionState): TimeStamp | undefined {
+  const createdDate = state.created && Number(state.created)
+  return createdDate ? (createdDate as TimeStamp) : undefined
+}
+
 export function getExpireDate(state: SessionState): number | undefined {
   const expireDate = state.expire && Number(state.expire)
   if (!expireDate) {
