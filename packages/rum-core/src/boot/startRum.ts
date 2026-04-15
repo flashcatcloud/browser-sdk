@@ -252,9 +252,9 @@ export function startRum(
   }
 
   const { addError } = startErrorCollection(lifeCycle, configuration, bufferedDataObservable)
-  bufferedDataObservable.unbuffer()
 
-  startRequestCollection(lifeCycle, configuration, session, userContext, accountContext)
+  startRequestCollection(lifeCycle, configuration, session, userContext, accountContext, bufferedDataObservable)
+  bufferedDataObservable.unbuffer()
 
   const vitalCollection = startVitalCollection(lifeCycle, pageStateHistory, customVitalsState)
   const internalContext = startInternalContext(

@@ -5,7 +5,6 @@ import {
   display,
   displayAlreadyInitializedError,
   initFeatureFlags,
-  initFetchObservable,
   noop,
   timeStampNow,
 } from '@flashcatcloud/browser-core'
@@ -66,11 +65,6 @@ export function createPreStartStrategy(
       }
 
       cachedConfiguration = configuration
-      // Instrumuent fetch to track network requests
-      // This is needed in case the consent is not granted and some cutsomer
-      // library (Apollo Client) is storing uninstrumented fetch to be used later
-      // The subscrption is needed so that the instrumentation process is completed
-      initFetchObservable().subscribe(noop)
 
       trackingConsentState.tryToInit(configuration.trackingConsent)
       tryStartLogs()

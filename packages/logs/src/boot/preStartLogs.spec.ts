@@ -1,4 +1,4 @@
-import { callbackAddsInstrumentation, type Clock, mockClock, mockEventBridge } from '@flashcatcloud/browser-core/test'
+import { type Clock, mockClock, mockEventBridge } from '@flashcatcloud/browser-core/test'
 import type { TimeStamp, TrackingConsentState } from '@flashcatcloud/browser-core'
 import {
   ONE_SECOND,
@@ -213,21 +213,6 @@ describe('preStartLogs', () => {
     beforeEach(() => {
       trackingConsentState = createTrackingConsentState()
       strategy = createPreStartStrategy(getCommonContextSpy, trackingConsentState, doStartLogsSpy)
-    })
-
-    describe('basic methods instrumentation', () => {
-      it('should instrument fetch even if tracking consent is not granted', () => {
-        expect(
-          callbackAddsInstrumentation(() => {
-            strategy.init({
-              ...DEFAULT_INIT_CONFIGURATION,
-              trackingConsent: TrackingConsent.NOT_GRANTED,
-            })
-          })
-            .toMethod(window, 'fetch')
-            .whenCalled()
-        ).toBeTrue()
-      })
     })
 
     it('does not start logs if tracking consent is not granted at init', () => {

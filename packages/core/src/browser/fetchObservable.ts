@@ -5,6 +5,7 @@ import { Observable } from '../tools/observable'
 import type { ClocksState } from '../tools/utils/timeUtils'
 import { clocksNow } from '../tools/utils/timeUtils'
 import { normalizeUrl } from '../tools/utils/urlPolyfill'
+import { getGlobalObject } from '../tools/getGlobalObject'
 
 interface FetchContextBase {
   method: string
@@ -45,11 +46,12 @@ export function resetFetchObservable() {
 
 function createFetchObservable() {
   return new Observable<FetchContext>((observable) => {
-    if (!window.fetch) {
+    const globalObject = getGlobalObject<Window>()
+    if (!globalObject.fetch) {
       return
     }
 
-    const { stop } = instrumentMethod(window, 'fetch', (call) => beforeSend(call, observable), {
+    const { stop } = instrumentMethod(globalObject, 'fetch', (call) => beforeSend(call, observable), {
       computeHandlingStack: true,
     })
 
@@ -99,9 +101,7 @@ function afterSend(
   const context = startContext as unknown as FetchResolveContext
 
   function reportFetch(partialContext: Partial<FetchResolveContext>) {
-    context.state = 'resolve'
-    Object.assign(context, partialContext)
-    observable.notify(context)
+    observable.notify({ ...context, ...partialContext, state: 'resolve' })
   }
 
   responsePromise.then(

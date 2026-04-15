@@ -460,7 +460,7 @@ export function makeRumPublicApi(
 ): RumPublicApi {
   const trackingConsentState = createTrackingConsentState()
   const customVitalsState = createCustomVitalsState()
-  const bufferedDataObservable = startBufferingData().observable
+  const bufferedData = startBufferingData()
 
   let strategy = createPreStartStrategy(
     options,
@@ -477,7 +477,7 @@ export function makeRumPublicApi(
           : createIdentityEncoder,
         trackingConsentState,
         customVitalsState,
-        bufferedDataObservable,
+        bufferedData.observable,
         remoteConfiguration,
         remoteConfigurationWait
       )
