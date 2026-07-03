@@ -682,6 +682,15 @@ describe('startSessionManager', () => {
 
       expect(sessionManager.findSession(undefined, { returnInactive: true })).toBeUndefined()
     })
+
+    it('should return the session older than TRACKED_SESSION_MAX_AGE when a larger maxAge is provided', () => {
+      const sessionManager = startSessionManagerWithDefaults()
+
+      clock.tick(TRACKED_SESSION_MAX_AGE + 1)
+
+      expect(sessionManager.findSession(undefined, { returnInactive: true })).toBeUndefined()
+      expect(sessionManager.findSession(undefined, { returnInactive: true, maxAge: Infinity })).toBeDefined()
+    })
   })
 
   describe('session state update', () => {

@@ -7,7 +7,6 @@ import { DOM_EVENT, addEventListener, addEventListeners } from '../../browser/ad
 import { clearInterval, setInterval } from '../../tools/timer'
 import type { Configuration } from '../configuration'
 import type { TrackingConsentState } from '../trackingConsent'
-import { SESSION_TIME_OUT_DELAY } from './sessionConstants'
 import { startSessionStore } from './sessionStore'
 import type { SessionState } from './sessionState'
 import { getCreatedDate } from './sessionState'
@@ -15,7 +14,7 @@ import { getCreatedDate } from './sessionState'
 export interface SessionManager<TrackingType extends string> {
   findSession: (
     startTime?: RelativeTime,
-    options?: { returnInactive: boolean }
+    options?: { returnInactive?: boolean; maxAge?: number }
   ) => SessionContext<TrackingType> | undefined
   renewObservable: Observable<void>
   expireObservable: Observable<void>
@@ -39,7 +38,12 @@ export interface SessionContext<TrackingType extends string> extends Context {
 }
 
 export const VISIBILITY_CHECK_DELAY = ONE_MINUTE
-const SESSION_CONTEXT_TIMEOUT_DELAY = SESSION_TIME_OUT_DELAY
+
+// Arbitrary value to cap memory consumption for very long-lived pages with many session
+// renewals. Entries are *not* evicted based on elapsed time: an idle session's sole (closed)
+// entry must survive indefinitely so browser-logs can keep sending logs after it expires, with
+// or without a session attached (see packages/logs/src/domain/assembly.ts).
+export const MAX_SESSION_CONTEXT_HISTORY_ENTRIES = 1000
 
 // Maximum duration for which we can send data related to a session.
 //
@@ -72,7 +76,7 @@ export function startSessionManager<TrackingType extends string>(
   stopCallbacks.push(() => sessionStore.stop())
 
   const sessionContextHistory = createValueHistory<SessionContext<TrackingType>>({
-    expireDelay: SESSION_CONTEXT_TIMEOUT_DELAY,
+    maxEntries: MAX_SESSION_CONTEXT_HISTORY_ENTRIES,
   })
   stopCallbacks.push(() => sessionContextHistory.stop())
 
@@ -119,9 +123,9 @@ export function startSessionManager<TrackingType extends string>(
   }
 
   return {
-    findSession: (startTime, options) => {
-      const session = sessionContextHistory.find(startTime, options)
-      if (!session || dateNow() - session.createdAt > TRACKED_SESSION_MAX_AGE) {
+    findSession: (startTime, { returnInactive = false, maxAge = TRACKED_SESSION_MAX_AGE } = {}) => {
+      const session = sessionContextHistory.find(startTime, { returnInactive })
+      if (!session || dateNow() - session.createdAt > maxAge) {
         return
       }
       return session
