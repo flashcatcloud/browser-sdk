@@ -685,7 +685,11 @@ describe('rum public api', () => {
       )
       rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
       rumPublicApi.startView('foo')
-      expect(startViewSpy.calls.argsFor(0)[0]).toEqual({ name: 'foo' })
+      expect(startViewSpy.calls.argsFor(0)[0]).toEqual({
+        name: 'foo',
+        service: undefined,
+        version: undefined,
+      })
     })
 
     it('should call RUM results startView with the view options', () => {
@@ -703,6 +707,48 @@ describe('rum public api', () => {
         version: 'baz',
         context: { foo: 'bar' },
       })
+    })
+
+    it('should ignore a non-string name and warn', () => {
+      const displaySpy = spyOn(display, 'warn')
+      const startViewSpy = jasmine.createSpy()
+      const rumPublicApi = makeRumPublicApi(
+        () => ({ ...noopStartRum(), startView: startViewSpy }),
+        noopRecorderApi,
+        noopProfilerApi
+      )
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+      rumPublicApi.startView({ name: { name: 'test' } } as any)
+      expect(startViewSpy.calls.argsFor(0)[0].name).toBeUndefined()
+      expect(displaySpy).toHaveBeenCalled()
+    })
+
+    it('should ignore a numeric name and warn', () => {
+      const displaySpy = spyOn(display, 'warn')
+      const startViewSpy = jasmine.createSpy()
+      const rumPublicApi = makeRumPublicApi(
+        () => ({ ...noopStartRum(), startView: startViewSpy }),
+        noopRecorderApi,
+        noopProfilerApi
+      )
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+      rumPublicApi.startView({ name: 123 } as any)
+      expect(startViewSpy.calls.argsFor(0)[0].name).toBeUndefined()
+      expect(displaySpy).toHaveBeenCalled()
+    })
+
+    it('should ignore a null name and warn', () => {
+      const displaySpy = spyOn(display, 'warn')
+      const startViewSpy = jasmine.createSpy()
+      const rumPublicApi = makeRumPublicApi(
+        () => ({ ...noopStartRum(), startView: startViewSpy }),
+        noopRecorderApi,
+        noopProfilerApi
+      )
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+      rumPublicApi.startView({ name: null } as any)
+      expect(startViewSpy.calls.argsFor(0)[0].name).toBeUndefined()
+      expect(displaySpy).toHaveBeenCalled()
     })
   })
 
@@ -876,6 +922,15 @@ describe('rum public api', () => {
       rumPublicApi.setViewName('foo')
 
       expect(setViewNameSpy).toHaveBeenCalledWith('foo')
+    })
+
+    it('should ignore a non-string name and warn', () => {
+      const displaySpy = spyOn(display, 'warn')
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+      rumPublicApi.setViewName({ foo: 'bar' } as any)
+
+      expect(setViewNameSpy).toHaveBeenCalledWith(undefined as any)
+      expect(displaySpy).toHaveBeenCalled()
     })
   })
 
