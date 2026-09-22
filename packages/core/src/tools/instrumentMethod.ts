@@ -87,6 +87,10 @@ export function instrumentMethod<TARGET extends { [key: string]: any }, METHOD e
     }
   }
 
+  if (isReadOnly(targetPrototype, method)) {
+    return { stop: noop }
+  }
+
   let stopped = false
 
   const instrumentation = function (this: TARGET): ReturnType<TARGET[METHOD]> | undefined {
@@ -132,6 +136,11 @@ export function instrumentMethod<TARGET extends { [key: string]: any }, METHOD e
       }
     },
   }
+}
+
+function isReadOnly(target: object, property: PropertyKey): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(target, property)
+  return !!descriptor && !descriptor.writable && !descriptor.set
 }
 
 export function instrumentSetter<TARGET extends { [key: string]: any }, PROPERTY extends keyof TARGET>(
