@@ -1,5 +1,13 @@
 import type { TimeStamp } from '@flashcatcloud/browser-core'
-import { monitor, display, removeStorageListeners } from '@flashcatcloud/browser-core'
+import {
+  BufferedDataType,
+  ConsoleApiName,
+  monitor,
+  display,
+  removeStorageListeners,
+  resetConsoleObservable,
+} from '@flashcatcloud/browser-core'
+import { registerCleanupTask, waitNextMicrotask } from '@flashcatcloud/browser-core/test'
 import type { Logger, LogsMessage } from '../domain/logger'
 import { HandlerType } from '../domain/logger'
 import { StatusType } from '../domain/logger/isAuthorized'
@@ -87,6 +95,71 @@ describe('logs entry', () => {
         account: {},
       })
     })
+  })
+
+  describe('console instrumentation', () => {
+    beforeEach(() => {
+      // Each spec bundle has its own copy of the console observables: other tests of this file
+      // leave theirs subscribed.
+      resetConsoleObservable()
+      registerCleanupTask(resetConsoleObservable)
+      spyOn(console, 'log')
+      spyOn(console, 'warn')
+    })
+
+    /* eslint-disable no-console */
+    it('instruments all console APIs before init', () => {
+      const originalConsoleLog = console.log
+      const originalConsoleWarn = console.warn
+
+      makeLogsPublicApi(startLogs)
+
+      expect(console.log).not.toBe(originalConsoleLog)
+      expect(console.warn).not.toBe(originalConsoleWarn)
+    })
+
+    it('stops instrumenting non forwarded console APIs at init', () => {
+      const originalConsoleLog = console.log
+      const originalConsoleWarn = console.warn
+      const LOGS = makeLogsPublicApi(startLogs)
+
+      LOGS.init({ ...DEFAULT_INIT_CONFIGURATION, forwardConsoleLogs: [ConsoleApiName.warn] })
+
+      expect(console.log).toBe(originalConsoleLog)
+      expect(console.warn).not.toBe(originalConsoleWarn)
+    })
+
+    it('stops instrumenting all console APIs at init by default', () => {
+      const originalConsoleLog = console.log
+      const originalConsoleWarn = console.warn
+      const LOGS = makeLogsPublicApi(startLogs)
+
+      LOGS.init(DEFAULT_INIT_CONFIGURATION)
+
+      expect(console.log).toBe(originalConsoleLog)
+      expect(console.warn).toBe(originalConsoleWarn)
+    })
+
+    it('collects forwarded console calls made before init', async () => {
+      const LOGS = makeLogsPublicApi(startLogs)
+
+      console.warn('before init')
+      LOGS.init({ ...DEFAULT_INIT_CONFIGURATION, forwardConsoleLogs: [ConsoleApiName.warn] })
+      console.warn('after init')
+      console.log('not forwarded')
+
+      const consoleMessages: string[] = []
+      startLogs.calls.mostRecent().args[4].subscribe((data) => {
+        if (data.type === BufferedDataType.CONSOLE) {
+          consoleMessages.push(data.data.message)
+        }
+      })
+      // buffered data is replayed in a microtask
+      await waitNextMicrotask()
+
+      expect(consoleMessages).toEqual(['before init', 'after init'])
+    })
+    /* eslint-enable no-console */
   })
 
   describe('post start API usages', () => {

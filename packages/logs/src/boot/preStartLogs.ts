@@ -1,4 +1,4 @@
-import type { TrackingConsentState } from '@flashcatcloud/browser-core'
+import type { ConsoleApiName, TrackingConsentState } from '@flashcatcloud/browser-core'
 import {
   createBoundedBuffer,
   canUseEventBridge,
@@ -20,6 +20,7 @@ import type { StartLogsResult } from './startLogs'
 export function createPreStartStrategy(
   getCommonContext: () => CommonContext,
   trackingConsentState: TrackingConsentState,
+  restrictConsoleApis: (apis: ConsoleApiName[]) => void,
   doStartLogs: (initConfiguration: LogsInitConfiguration, configuration: LogsConfiguration) => StartLogsResult
 ): Strategy {
   const bufferApiCalls = createBoundedBuffer<StartLogsResult>()
@@ -65,6 +66,10 @@ export function createPreStartStrategy(
       }
 
       cachedConfiguration = configuration
+
+      // Stop instrumenting console APIs that are not forwarded as soon as possible, as each
+      // instrumented call serializes its parameters.
+      restrictConsoleApis(configuration.forwardConsoleLogs)
 
       trackingConsentState.tryToInit(configuration.trackingConsent)
       tryStartLogs()

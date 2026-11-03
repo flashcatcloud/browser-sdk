@@ -218,30 +218,37 @@ export function makeLogsPublicApi(startLogsImpl: StartLogs): LogsPublicApi {
     },
   })
   const trackingConsentState = createTrackingConsentState()
-  const bufferedDataObservable = startBufferingData().observable
+  // The configuration is not known yet, so instrument all console APIs until init()
+  const bufferedData = startBufferingData()
+  const bufferedDataObservable = bufferedData.observable
 
   function getCommonContext() {
     return buildCommonContext(globalContextManager, userContextManager, accountContextManager)
   }
 
-  let strategy = createPreStartStrategy(getCommonContext, trackingConsentState, (initConfiguration, configuration) => {
-    if (initConfiguration.storeContextsAcrossPages) {
-      storeContextManager(configuration, globalContextManager, LOGS_STORAGE_KEY, CustomerDataType.GlobalContext)
-      storeContextManager(configuration, userContextManager, LOGS_STORAGE_KEY, CustomerDataType.User)
-      storeContextManager(configuration, accountContextManager, LOGS_STORAGE_KEY, CustomerDataType.Account)
+  let strategy = createPreStartStrategy(
+    getCommonContext,
+    trackingConsentState,
+    bufferedData.restrictConsoleApis,
+    (initConfiguration, configuration) => {
+      if (initConfiguration.storeContextsAcrossPages) {
+        storeContextManager(configuration, globalContextManager, LOGS_STORAGE_KEY, CustomerDataType.GlobalContext)
+        storeContextManager(configuration, userContextManager, LOGS_STORAGE_KEY, CustomerDataType.User)
+        storeContextManager(configuration, accountContextManager, LOGS_STORAGE_KEY, CustomerDataType.Account)
+      }
+
+      const startLogsResult = startLogsImpl(
+        initConfiguration,
+        configuration,
+        getCommonContext,
+        trackingConsentState,
+        bufferedDataObservable
+      )
+
+      strategy = createPostStartStrategy(initConfiguration, startLogsResult)
+      return startLogsResult
     }
-
-    const startLogsResult = startLogsImpl(
-      initConfiguration,
-      configuration,
-      getCommonContext,
-      trackingConsentState,
-      bufferedDataObservable
-    )
-
-    strategy = createPostStartStrategy(initConfiguration, startLogsResult)
-    return startLogsResult
-  })
+  )
 
   const customLoggers: { [name: string]: Logger | undefined } = {}
 

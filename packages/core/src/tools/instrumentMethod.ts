@@ -1,6 +1,7 @@
 import { setTimeout } from './timer'
 import { callMonitored } from './monitor'
 import { noop } from './utils/functionUtils'
+import type { HandlingStackType } from './stackTrace/handlingStack'
 import { createHandlingStack } from './stackTrace/handlingStack'
 
 /**
@@ -71,7 +72,10 @@ export function instrumentMethod<TARGET extends { [key: string]: any }, METHOD e
   targetPrototype: TARGET,
   method: METHOD,
   onPreCall: (this: null, callInfos: InstrumentedMethodCall<TARGET, METHOD>) => void,
-  { computeHandlingStack }: { computeHandlingStack?: boolean } = {}
+  {
+    computeHandlingStack,
+    handlingStackType = 'instrumented method',
+  }: { computeHandlingStack?: boolean; handlingStackType?: HandlingStackType } = {}
 ) {
   let original = targetPrototype[method]
 
@@ -102,7 +106,7 @@ export function instrumentMethod<TARGET extends { [key: string]: any }, METHOD e
         onPostCall: (callback) => {
           postCallCallback = callback
         },
-        handlingStack: computeHandlingStack ? createHandlingStack('instrumented method') : undefined,
+        handlingStack: computeHandlingStack ? createHandlingStack(handlingStackType) : undefined,
       },
     ])
 
