@@ -137,6 +137,25 @@ describe('serializeAttribute', () => {
     })
   })
 
+  describe('video poster masking', () => {
+    it('should replace the poster with a censored image', () => {
+      const node = document.createElement('video')
+      node.setAttribute('poster', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=')
+      expect(serializeAttribute(node, NodePrivacyLevel.MASK, 'poster', DEFAULT_CONFIGURATION)).toBe(
+        'data:image/gif;base64,R0lGODlhAQABAIAAAMLCwgAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=='
+      )
+      expect(serializeAttribute(node, NodePrivacyLevel.ALLOW, 'poster', DEFAULT_CONFIGURATION)).toBe(
+        'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+      )
+    })
+
+    it('should not mask a poster attribute on other elements', () => {
+      const node = document.createElement('div')
+      node.setAttribute('poster', 'value')
+      expect(serializeAttribute(node, NodePrivacyLevel.MASK, 'poster', DEFAULT_CONFIGURATION)).toBe('value')
+    })
+  })
+
   describe('iframe srcdoc masking', () => {
     it('should mask the srcdoc when privacy override set to mask', () => {
       const node = document.createElement('iframe')
