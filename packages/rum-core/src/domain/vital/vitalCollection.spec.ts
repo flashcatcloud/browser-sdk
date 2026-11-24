@@ -208,6 +208,25 @@ describe('vitalCollection', () => {
         expect(rawRumEvents.length).toBe(0)
       })
 
+      it('should discard a vital with a negative duration', () => {
+        vitalCollection.addDurationVital({
+          name: 'foo',
+          type: VitalType.DURATION,
+          startClocks: clocksNow(),
+          duration: -100 as Duration,
+        })
+
+        expect(rawRumEvents.length).toBe(0)
+      })
+
+      it('should discard a vital stopped before its start time', () => {
+        vitalCollection.startDurationVital('foo')
+        clock.tick(-100)
+        vitalCollection.stopDurationVital('foo')
+
+        expect(rawRumEvents.length).toBe(0)
+      })
+
       it('should collect raw rum event from duration vital', () => {
         vitalCollection.startDurationVital('foo')
         vitalCollection.stopDurationVital('foo')
