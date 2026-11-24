@@ -49,7 +49,10 @@ export function startVitalCollection(
   customVitalsState: CustomVitalsState
 ) {
   function isValid(vital: DurationVital) {
-    return !pageStateHistory.wasInPageStateDuringPeriod(PageState.FROZEN, vital.startClocks.relative, vital.duration)
+    return (
+      vital.duration >= 0 &&
+      !pageStateHistory.wasInPageStateDuringPeriod(PageState.FROZEN, vital.startClocks.relative, vital.duration)
+    )
   }
 
   function addDurationVital(vital: DurationVital) {
