@@ -5,6 +5,7 @@ import {
   DEFAULT_FETCH_MOCK,
   TOO_MANY_REQUESTS_FETCH_MOCK,
   NETWORK_ERROR_FETCH_MOCK,
+  setNavigatorOnLine,
 } from '../../test'
 import type { Request } from '../../test'
 import type { EndpointBuilder } from '../domain/configuration'
@@ -12,6 +13,7 @@ import { createEndpointBuilder } from '../domain/configuration'
 import { noop } from '../tools/utils/functionUtils'
 import { createHttpRequest, fetchKeepAliveStrategy, fetchStrategy } from './httpRequest'
 import type { HttpRequest } from './httpRequest'
+import { RetryPolicy } from './retryPolicy'
 
 describe('httpRequest', () => {
   const BATCH_BYTES_LIMIT = 100
@@ -104,6 +106,49 @@ describe('httpRequest', () => {
 
       await interceptor.waitForAllFetchCalls()
       await collectAsyncCalls(fetchSpy, 2)
+    })
+
+    it('should not retry network errors while online by default', async () => {
+      setNavigatorOnLine(true)
+      interceptor.withRequest(false)
+      interceptor.withFetch(DEFAULT_FETCH_MOCK, NETWORK_ERROR_FETCH_MOCK)
+      const settled = jasmine.createSpy('settled')
+
+      request.send({ data: '{"foo":"bar1"}', bytesCount: 10, onSettled: settled })
+      await interceptor.waitForAllFetchCalls()
+      request.send({ data: '{"foo":"bar2"}', bytesCount: 10, onSettled: settled })
+      await interceptor.waitForAllFetchCalls()
+
+      expect(settled).toHaveBeenCalledTimes(2)
+      expect(requests.length).toEqual(2)
+    })
+
+    it('should not retry network errors while online when minimizing data loss before receiving a response from the endpoint', async () => {
+      setNavigatorOnLine(true)
+      interceptor.withRequest(false)
+      interceptor.withFetch(NETWORK_ERROR_FETCH_MOCK)
+      request = createHttpRequest(endpointBuilder, BATCH_BYTES_LIMIT, noop, RetryPolicy.MINIMIZE_DATA_LOSS)
+      const settled = jasmine.createSpy('settled')
+
+      request.send({ data: '{"foo":"bar1"}', bytesCount: 10, onSettled: settled })
+      await interceptor.waitForAllFetchCalls()
+
+      expect(settled).toHaveBeenCalledTimes(1)
+      expect(requests.length).toEqual(1)
+    })
+
+    it('should retry network errors while online when minimizing data loss after receiving a response from the endpoint', async () => {
+      setNavigatorOnLine(true)
+      interceptor.withRequest(false)
+      const fetchSpy = interceptor.withFetch(DEFAULT_FETCH_MOCK, NETWORK_ERROR_FETCH_MOCK, DEFAULT_FETCH_MOCK)
+      request = createHttpRequest(endpointBuilder, BATCH_BYTES_LIMIT, noop, RetryPolicy.MINIMIZE_DATA_LOSS)
+
+      request.send({ data: '{"foo":"bar1"}', bytesCount: 10 })
+      await interceptor.waitForAllFetchCalls()
+      request.send({ data: '{"foo":"bar2"}', bytesCount: 10 })
+
+      await interceptor.waitForAllFetchCalls()
+      await collectAsyncCalls(fetchSpy, 3)
     })
   })
 
