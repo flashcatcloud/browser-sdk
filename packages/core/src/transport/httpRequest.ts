@@ -4,6 +4,7 @@ import { monitor, monitorError } from '../tools/monitor'
 import type { RawError } from '../domain/error/error.types'
 import { computeBytesCount } from '../tools/utils/byteUtils'
 import { newRetryState, sendWithRetryStrategy } from './sendWithRetryStrategy'
+import { RetryPolicy } from './retryPolicy'
 
 const MESSAGE_SEPARATOR_BYTES_COUNT = 1
 
@@ -59,9 +60,10 @@ export interface RetryInfo {
 export function createHttpRequest(
   endpointBuilder: EndpointBuilder,
   bytesLimit: number,
-  reportError: (error: RawError) => void
+  reportError: (error: RawError) => void,
+  retryPolicy: RetryPolicy = RetryPolicy.MINIMIZE_DUPLICATES
 ) {
-  const retryState = newRetryState()
+  const retryState = newRetryState(retryPolicy)
   const sendStrategyForRetry = (payload: Payload, onResponse: (r: HttpResponse) => void) =>
     fetchKeepAliveStrategy(endpointBuilder, bytesLimit, payload, onResponse)
 

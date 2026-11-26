@@ -1,5 +1,5 @@
 import type { RawError, HttpRequest, DeflateEncoder } from '@flashcatcloud/browser-core'
-import { createHttpRequest, addTelemetryDebug, canUseEventBridge, noop } from '@flashcatcloud/browser-core'
+import { createHttpRequest, RetryPolicy, addTelemetryDebug, canUseEventBridge, noop } from '@flashcatcloud/browser-core'
 import type { LifeCycle, ViewHistory, RumConfiguration, RumSessionManager } from '@flashcatcloud/browser-rum-core'
 import { LifeCycleEventType, SessionReplayState } from '@flashcatcloud/browser-rum-core'
 
@@ -23,8 +23,16 @@ export function startRecording(
     addTelemetryDebug('Error reported to customer', { 'error.message': error.message })
   }
 
+  // Create the session replay HTTP client with MINIMIZE_DATA_LOSS to bias toward successful
+  // delivery; losing segments can corrupt the replay, while duplicates are tolerated by the backend.
   const replayRequest =
-    httpRequest || createHttpRequest(configuration.sessionReplayEndpointBuilder, SEGMENT_BYTES_LIMIT, reportError)
+    httpRequest ||
+    createHttpRequest(
+      configuration.sessionReplayEndpointBuilder,
+      SEGMENT_BYTES_LIMIT,
+      reportError,
+      RetryPolicy.MINIMIZE_DATA_LOSS
+    )
 
   let addRecord: (record: BrowserRecord) => void
 

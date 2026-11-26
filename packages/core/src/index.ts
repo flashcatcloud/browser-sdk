@@ -66,6 +66,7 @@ export {
 export type { HttpRequest, Payload, FlushEvent, FlushReason, PendingMessages } from './transport'
 export {
   createHttpRequest,
+  RetryPolicy,
   canUseEventBridge,
   getEventBridge,
   bridgeSupports,
