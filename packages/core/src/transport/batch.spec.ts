@@ -3,7 +3,7 @@ import { createMockFlushController } from '../../test'
 import { display } from '../tools/display'
 import type { Encoder } from '../tools/encoder'
 import { createIdentityEncoder } from '../tools/encoder'
-import { createBatch, type Batch } from './batch'
+import { createBatch, type Batch, type PendingMessages } from './batch'
 import type { HttpRequest } from './httpRequest'
 
 describe('batch', () => {
@@ -255,6 +255,111 @@ describe('batch', () => {
 
       flushController.notifyFlush('before_unload')
       expect(transport.sendOnExit).toHaveBeenCalledTimes(3)
+    })
+  })
+
+  describe('pending messages', () => {
+    let pending: PendingMessages[]
+    const last = () => pending[pending.length - 1]
+
+    beforeEach(() => {
+      pending = []
+      batch = createBatch({
+        encoder,
+        request: transport,
+        flushController,
+        messageBytesLimit: MESSAGE_BYTES_LIMIT,
+        onPendingChange: (messages) => pending.push(messages),
+      })
+    })
+
+    it('reports the unsent added and upserted messages', () => {
+      batch.add(SMALL_MESSAGE)
+      batch.upsert({ message: 'v1' }, 'view')
+      batch.upsert({ message: 'v2' }, 'view')
+
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}', '{"message":"v2"}'], queued: [] })
+    })
+
+    it('keeps the messages handed to the request pending until it settles', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [] })
+      transport.send.calls.mostRecent().args[0].onSettled!()
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
+    it('reports a payload held in the retry queue as queued until it settles', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      const payload = transport.send.calls.mostRecent().args[0]
+
+      payload.onQueued!()
+      batch.add({ message: 'next' })
+      expect(last()).toEqual({ unsent: ['{"message":"next"}'], queued: [{ id: 0, messages: ['{"message":"hello"}'] }] })
+
+      payload.onSettled!()
+      expect(last()).toEqual({ unsent: ['{"message":"next"}'], queued: [] })
+    })
+
+    it('keeps messages sent on page exit while the retry queue holds payloads', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onQueued!()
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last().queued.map((payload) => payload.messages)).toEqual([
+        ['{"message":"hello"}'],
+        ['{"message":"last"}'],
+      ])
+      expect(transport.sendOnExit).toHaveBeenCalled()
+    })
+
+    it('lets go of the copies kept on exit once the intake answers again', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      const failing = transport.send.calls.mostRecent().args[0]
+      failing.onQueued!()
+      batch.add({ message: 'hidden' })
+      flushController.notifyFlush('visibility_hidden')
+      expect(last().queued.length).toBe(2)
+
+      failing.onSettled!()
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
+    it('counts a payload still encoding when the page exits as sent with it', () => {
+      const asyncEncoder = createIdentityEncoder()
+      asyncEncoder.isAsync = true
+      // The worker never answers: finishSync on exit drops the callback, as the deflate encoder does.
+      asyncEncoder.finish = () => undefined
+      batch = createBatch({
+        encoder: asyncEncoder,
+        request: transport,
+        flushController,
+        messageBytesLimit: MESSAGE_BYTES_LIMIT,
+        onPendingChange: (messages) => pending.push(messages),
+      })
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      expect(last().unsent).toEqual(['{"message":"hello"}'])
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
+    it('counts messages sent on page exit as received', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush('before_unload')
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+      expect(transport.sendOnExit).toHaveBeenCalled()
     })
   })
 })

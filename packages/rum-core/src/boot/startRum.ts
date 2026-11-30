@@ -157,7 +157,8 @@ export function startRum(
       pageMayExitObservable,
       session,
       createEncoder,
-      recorderApi
+      recorderApi,
+      trackingConsentState
     )
     cleanupTasks.push(() => batch.stop())
     startCustomerDataTelemetry(configuration, telemetry, lifeCycle, batch.flushObservable)

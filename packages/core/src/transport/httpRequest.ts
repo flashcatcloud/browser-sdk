@@ -25,6 +25,22 @@ export interface Payload {
   bytesCount: number
   retry?: RetryInfo
   encoding?: 'deflate'
+  /**
+   * FLASHCAT FORK - events a page left unsent when it died (renderer crash, browser killed), sent
+   * from a later page of the same site. Tagged so the intake accepts them late and drops the ones
+   * the page did manage to send.
+   */
+  recovered?: boolean
+  /**
+   * FLASHCAT FORK - called once the intake has answered and the payload will not be retried, so its
+   * events are no longer at risk if the page dies (see createBatch's onPendingChange).
+   */
+  onSettled?: () => void
+  /**
+   * FLASHCAT FORK - called when the payload is held in the retry queue (a send failed, or the
+   * transport is down), where only this page's memory keeps it.
+   */
+  onQueued?: () => void
 }
 
 export interface RetryInfo {
