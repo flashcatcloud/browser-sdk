@@ -18,6 +18,25 @@
 
 ---
 
+## v0.7.0
+
+**Internal Changes:**
+
+- Merge pull request #67 from flashcatcloud/feat/rum-crash-report-context
+- fix(rum-core): address the review of the unsent events mirror [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- feat(core): keep the exit batch recoverable while the intake is failing [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- feat(rum-core): keep payloads held for retry in IndexedDB until the intake has them [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- feat(rum-core): keep unsent events recoverable until the intake answers [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- fix(rum-core): never take a live page's unsent events for a dead page's [RUM] [RUM-REACT] [RUM-SLIM]
+- feat(rum-core): recover RUM events a page could not send before it died [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- Merge pull request #66 from flashcatcloud/fix/tag-release-pipeline
+- ci(staging): trigger staging CDN deploys on push to staging branch
+- ci(release): unify tag-triggered release pipeline for full and prerelease versions
+- Merge pull request #65 from flashcatcloud/feat/rum-crash-report-context
+- fix(rum-core): crash report keys review fixes [RUM] [RUM-REACT] [RUM-SLIM]
+- fix(rum-core): clear crash report keys when the session ends [RUM] [RUM-REACT] [RUM-SLIM]
+- feat(rum-core): attach session and view to browser crash reports [RUM] [RUM-REACT] [RUM-SLIM]
+
 ## v0.6.4
 
 **Public Changes:**
