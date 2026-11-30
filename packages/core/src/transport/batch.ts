@@ -18,6 +18,10 @@ interface InFlightPayload {
   id: number
   messages: string[]
   queued: boolean
+  /** The encoder has produced its payload and it went to the request. */
+  handedOver: boolean
+  /** Sent on exit while the intake was failing: kept until the retry queue drains. */
+  exitCopy: boolean
 }
 
 export interface Batch {
@@ -53,6 +57,10 @@ export function createBatch({
   let inFlight: InFlightPayload[] = []
   let nextPayloadId = 0
 
+  function intakeFailing() {
+    return inFlight.some((payload) => payload.queued && !payload.exitCopy)
+  }
+
   function notifyPendingChange() {
     if (onPendingChange) {
       const sending = inFlight.filter((payload) => !payload.queued).map((payload) => payload.messages)
@@ -68,21 +76,28 @@ export function createBatch({
     if (!onPendingChange || !messages.length) {
       return (payload) => payload
     }
-    const held: InFlightPayload = { id: nextPayloadId++, messages, queued: false }
+    const held: InFlightPayload = { id: nextPayloadId++, messages, queued: false, handedOver: false, exitCopy: false }
     inFlight.push(held)
-    return (payload) => ({
-      ...payload,
-      onSettled: () => {
-        inFlight = inFlight.filter((entry) => entry !== held)
-        notifyPendingChange()
-      },
-      onQueued: () => {
-        if (!held.queued) {
-          held.queued = true
+    return (payload) => {
+      held.handedOver = true
+      return {
+        ...payload,
+        onSettled: () => {
+          inFlight = inFlight.filter((entry) => entry !== held)
+          if (!intakeFailing()) {
+            // The intake answers again: the page is alive, and copies kept on exit are not needed.
+            inFlight = inFlight.filter((entry) => !entry.exitCopy)
+          }
           notifyPendingChange()
-        }
-      },
-    })
+        },
+        onQueued: () => {
+          if (!held.queued) {
+            held.queued = true
+            notifyPendingChange()
+          }
+        },
+      }
+    }
   }
   const flushSubscription = flushController.flushObservable.subscribe((event) => flush(event))
 
@@ -175,11 +190,20 @@ export function createBatch({
         send(settle(formatPayloadFromEncoder(encoderResult)))
       })
     }
-    // Sent on exit counts as received, unless the retry queue already holds payloads: the intake is
-    // failing then, and the beacon is most likely lost too. Kept as queued, so a later page sends
-    // them; the intake drops them if the beacon did get through.
-    if (pageMightExit && onPendingChange && flushedMessages.length && inFlight.some((payload) => payload.queued)) {
-      inFlight.push({ id: nextPayloadId++, messages: flushedMessages, queued: true })
+    if (pageMightExit && onPendingChange) {
+      // Payloads the async encoder had not produced yet went out with this exit send (finishSync
+      // drops their callbacks).
+      const exitMessages = ([] as string[]).concat(
+        ...inFlight.filter((payload) => !payload.handedOver).map((payload) => payload.messages),
+        flushedMessages
+      )
+      inFlight = inFlight.filter((payload) => payload.handedOver)
+      // Sent on exit counts as received, unless the retry queue holds payloads: the intake is failing
+      // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
+      // this one dies; the intake drops them if the beacon did get through.
+      if (exitMessages.length && intakeFailing()) {
+        inFlight.push({ id: nextPayloadId++, messages: exitMessages, queued: true, handedOver: true, exitCopy: true })
+      }
     }
     notifyPendingChange()
   }

@@ -318,6 +318,42 @@ describe('batch', () => {
       expect(transport.sendOnExit).toHaveBeenCalled()
     })
 
+    it('lets go of the copies kept on exit once the intake answers again', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      const failing = transport.send.calls.mostRecent().args[0]
+      failing.onQueued!()
+      batch.add({ message: 'hidden' })
+      flushController.notifyFlush('visibility_hidden')
+      expect(last().queued.length).toBe(2)
+
+      failing.onSettled!()
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
+    it('counts a payload still encoding when the page exits as sent with it', () => {
+      const asyncEncoder = createIdentityEncoder()
+      asyncEncoder.isAsync = true
+      // The worker never answers: finishSync on exit drops the callback, as the deflate encoder does.
+      asyncEncoder.finish = () => undefined
+      batch = createBatch({
+        encoder: asyncEncoder,
+        request: transport,
+        flushController,
+        messageBytesLimit: MESSAGE_BYTES_LIMIT,
+        onPendingChange: (messages) => pending.push(messages),
+      })
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      expect(last().unsent).toEqual(['{"message":"hello"}'])
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
     it('counts messages sent on page exit as received', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush('before_unload')

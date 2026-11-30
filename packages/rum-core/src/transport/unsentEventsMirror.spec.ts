@@ -7,7 +7,7 @@ import {
   DB_VERSION,
   QUEUED_PAYLOADS_STORE,
   RECOVERED_REQUEST_MAX_BYTES,
-  groupParts,
+  groupRecovery,
   MAX_RECOVERED_PER_START,
   MAX_SEND_ATTEMPTS,
   MIRROR_MAX_BYTES,
@@ -18,6 +18,8 @@ import {
   keepNewest,
   startUnsentEventsMirror,
 } from './unsentEventsMirror'
+
+const ev = (type: string, session = 's1') => `{"type":"${type}","session":{"id":"${session}"}}`
 
 describe('startUnsentEventsMirror', () => {
   let fetchSpy: jasmine.Spy
@@ -99,7 +101,7 @@ describe('startUnsentEventsMirror', () => {
     return {
       pageId: 'dead-page',
       applicationId: 'app',
-      messages: ['{"type":"action"}', '{"type":"view"}'],
+      messages: [ev('action'), ev('view')],
       updatedAt: now - ORPHAN_DELAY - 1000,
       ...overrides,
     }
@@ -157,16 +159,19 @@ describe('startUnsentEventsMirror', () => {
 
   it("sends a dead page's queued payloads before its batch, then removes them", async () => {
     await putRecords(orphan())
-    await putQueued({ pageId: 'dead-page', id: 2, messages: ['q2'] }, { pageId: 'dead-page', id: 1, messages: ['q1'] })
+    await putQueued(
+      { pageId: 'dead-page', id: 2, messages: [ev('q2')] },
+      { pageId: 'dead-page', id: 1, messages: [ev('q1')] }
+    )
 
     start()
 
     await waitFor(async () => (await readRecords()).length === 0 && (await readQueued()).length === 0)
-    expect(sentBodies()).toEqual(['q1\nq2\n{"type":"action"}\n{"type":"view"}'])
+    expect(sentBodies()).toEqual([[ev('q1'), ev('q2'), ev('action'), ev('view')].join('\n')])
   })
 
   it('splits a big recovery into requests, and stops at the first one that fails', async () => {
-    const big = 'x'.repeat(RECOVERED_REQUEST_MAX_BYTES / 2)
+    const big = `{"session":{"id":"s1"},"pad":"${'x'.repeat(RECOVERED_REQUEST_MAX_BYTES / 2)}"}`
     await putRecords(orphan())
     await putQueued(
       { pageId: 'dead-page', id: 1, messages: [big] },
@@ -193,8 +198,36 @@ describe('startUnsentEventsMirror', () => {
     start()
 
     await waitFor(() => fetchSpy.calls.count() === 1)
-    await waitFor(async () => (await readRecords())[0].claimedAt === undefined)
-    expect((await readRecords())[0].attempts).toBe(MAX_SEND_ATTEMPTS - 1)
+    await waitFor(async () => (await readRecords())[0].attempts === MAX_SEND_ATTEMPTS - 1)
+    expect((await readRecords())[0].claimedAt).toBeDefined('the claim stays as a cool-down')
+  })
+
+  it('sends events without a session apart from nothing, and one session per request', async () => {
+    await putRecords(orphan({ messages: [ev('view', 's2')] }))
+    await putQueued(
+      { pageId: 'dead-page', id: 1, messages: ['{"type":"telemetry"}'] },
+      { pageId: 'dead-page', id: 2, messages: [ev('action', 's1'), '{"type":"telemetry"}', ev('action', 's2')] }
+    )
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0 && (await readQueued()).length === 0)
+    expect(sentBodies()).toEqual([ev('action', 's1'), [ev('action', 's2'), ev('view', 's2')].join('\n')])
+  })
+
+  it('leaves the record of a page that turns out to be alive', async () => {
+    await putRecords(orphan())
+    let respond: (response: Response) => void = () => undefined
+    fetchSpy.and.callFake(() => new Promise<Response>((resolve) => (respond = resolve)))
+
+    start()
+    await waitFor(() => fetchSpy.calls.count() === 1)
+    const [claimed] = await readRecords()
+    await putRecords({ ...claimed, messages: [ev('later')], updatedAt: Date.now() })
+    respond(new Response(null, { status: 202 }))
+
+    await new Promise((resolve) => window.setTimeout(resolve, 300))
+    expect((await readRecords())[0].messages).toEqual([ev('later')])
   })
 
   it('upgrades a database an earlier version created', async () => {
@@ -245,7 +278,7 @@ describe('startUnsentEventsMirror', () => {
     await waitFor(() => fetchSpy.calls.count() === 1)
     const [url, init] = fetchSpy.calls.mostRecent().args as [string, RequestInit]
     expect(url).toContain('recovered=true')
-    expect(init.body).toBe('{"type":"action"}\n{"type":"view"}')
+    expect(init.body).toBe(`${ev('action')}\n${ev('view')}`)
     await waitFor(async () => (await readRecords()).length === 0)
   })
 
@@ -345,29 +378,27 @@ describe('startUnsentEventsMirror', () => {
   })
 })
 
-describe('groupParts', () => {
-  it('fills requests in order, never splitting a part', () => {
-    expect(
-      groupParts(
-        [
-          { messages: ['aaa'], queuedId: 1 },
-          { messages: ['bbb'], queuedId: 2 },
-          { messages: ['ccccccccc'] },
-          { messages: ['d'] },
-        ],
-        8
-      ).map((request) => [request.messages, request.queuedIds])
-    ).toEqual([
+describe('groupRecovery', () => {
+  const m = (session: string, pad = '') => `{"session":{"id":"${session}"}${pad}}`
+
+  it('fills requests in order, one session each, never over the limit', () => {
+    const { requests, emptyQueuedIds } = groupRecovery(
       [
-        ['aaa', 'bbb'],
-        [1, 2],
+        { messages: [m('a'), m('a')], queuedId: 1 },
+        { messages: ['{"type":"telemetry"}'], queuedId: 2 },
+        { messages: [m('a', ',"x":"xxxxxxxxxxxxxxxxxxxx"')], queuedId: 3 },
+        { messages: [m('b')] },
       ],
-      [['ccccccccc'], []],
-      [['d'], []],
+      60
+    )
+    expect(requests.map((request) => [request.messages.length, request.queuedIds])).toEqual([
+      [2, [1]],
+      [1, [3]],
+      [1, []],
     ])
+    expect(emptyQueuedIds).toEqual([2])
   })
 })
-
 describe('keepNewest', () => {
   it('drops the oldest messages beyond the limit', () => {
     expect(keepNewest(['aa', 'bb', 'cc'], 4)).toEqual(['bb', 'cc'])

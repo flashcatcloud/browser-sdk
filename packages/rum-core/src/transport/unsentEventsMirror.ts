@@ -35,8 +35,8 @@ export const CLAIM_TIMEOUT = ONE_MINUTE
 export const MAX_SEND_ATTEMPTS = 3
 /** Dead pages recovered by one page start. */
 export const MAX_RECOVERED_PER_START = 10
-/** Matches how late the intake accepts recovered events. */
-export const RECOVERED_MAX_AGE = 7 * ONE_DAY
+/** Matches how late the intake accepts events. */
+export const RECOVERED_MAX_AGE = ONE_DAY
 /** Room for the batch being filled (16 KB by default) with margin; the oldest messages go first. */
 export const MIRROR_MAX_BYTES = 64 * ONE_KIBI_BYTE
 /** Payloads held in the retry queue kept per page, and their total size; the oldest go first. */
@@ -87,7 +87,8 @@ interface QueuedEntry {
  * it, with that page's queued payloads.
  *
  * Only the RUM batch is mirrored, not session replay segments. Withdrawn tracking consent deletes
- * this application's copies, this page's and the ones dead pages left.
+ * this application's copies, this page's and the ones dead pages left, and ends the mirror for this
+ * page: consent granted again later is mirrored from the next page on.
  */
 export function startUnsentEventsMirror(configuration: RumConfiguration, trackingConsentState: TrackingConsentState) {
   const indexedDB = getIndexedDB()
@@ -220,6 +221,9 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
 
   function recoverOrphans(database: IDBDatabase) {
     readAllRecords(database, (records) => {
+      if (stopped) {
+        return
+      }
       const now = dateNow()
       let claims = 0
       for (const record of records) {
@@ -229,7 +233,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
           claims += 1
           claimRecord(database, record.pageId, (claimed) => {
             readQueuedPayloads(database, claimed.pageId, (payloads) => {
-              sending = sending.then(() => sendRecovered(database, claimed, payloads))
+              sending = sending.then(() => (stopped ? undefined : sendRecovered(database, claimed, payloads)))
             })
           })
         }
@@ -271,39 +275,48 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
   }
 
   /**
-   * Sends a dead page's events in requests of up to RECOVERED_REQUEST_MAX_BYTES, oldest first: its
-   * queued payloads, then its batch. A queued payload is removed once the intake has it; the first
-   * request that fails stops the rest, left for a later page once the claim expires.
+   * Sends a dead page's events in requests of up to RECOVERED_REQUEST_MAX_BYTES, oldest first (its
+   * queued payloads, then its batch), each request of one session, as the intake checks the quota on
+   * the first event's session; events without a session are left out. A queued payload is removed
+   * once the intake has all of it, and the claim renewed; the first request that fails stops the
+   * rest, left for a later page once the claim expires.
    */
   function sendRecovered(database: IDBDatabase, record: UnsentRecord, payloads: QueuedPayloadRecord[]) {
     const parts: RecoveryPart[] = payloads.map((payload) => ({ messages: payload.messages, queuedId: payload.id }))
     parts.push({ messages: record.messages })
-    const requests = groupParts(
-      parts.filter((part) => part.messages.length > 0),
-      RECOVERED_REQUEST_MAX_BYTES
-    )
+    const { requests, emptyQueuedIds } = groupRecovery(parts, RECOVERED_REQUEST_MAX_BYTES)
+    for (const id of emptyQueuedIds) {
+      deleteQueuedPayload(database, record.pageId, id)
+    }
 
     function sendFrom(index: number): Promise<void> {
+      if (stopped) {
+        return Promise.resolve()
+      }
       if (index >= requests.length) {
-        deletePage(database, record.pageId)
+        deleteClaimedRecord(database, record, pageId)
         return Promise.resolve()
       }
       return postRecovered(requests[index].messages).then(
         monitor((status: number) => {
           if (status === 429) {
-            // Metered, not failed: this attempt does not count.
-            releaseClaim(database, record)
+            // Metered, not failed: the claim stays as a cool-down, the attempt does not count.
+            updateClaimedRecord(database, record, pageId, (current) => ({
+              ...current,
+              attempts: Math.max(0, (current.attempts || 1) - 1),
+            }))
             return
           }
           if (!isDelivered(status)) {
             if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
-              deletePage(database, record.pageId)
+              deleteClaimedRecord(database, record, pageId, true)
             }
             return
           }
           for (const id of requests[index].queuedIds) {
             deleteQueuedPayload(database, record.pageId, id)
           }
+          updateClaimedRecord(database, record, pageId, (current) => ({ ...current, claimedAt: dateNow() }))
           return sendFrom(index + 1)
         })
       )
@@ -357,23 +370,48 @@ export function keepNewest(messages: string[], maxBytes: number) {
   return messages.slice(start)
 }
 
-/** Groups parts into requests of up to maxBytes, in order. A part is never split: a bigger one goes alone. */
-export function groupParts(parts: RecoveryPart[], maxBytes: number) {
-  const requests: Array<{ messages: string[]; queuedIds: number[]; bytes: number }> = []
+/**
+ * Groups parts into requests of up to maxBytes, in order, starting a new one when the session changes
+ * (a single event bigger than maxBytes goes alone). Events without a session id (telemetry) are left
+ * out. A request lists the queued payloads it completes; emptyQueuedIds are those left with nothing.
+ */
+export function groupRecovery(parts: RecoveryPart[], maxBytes: number) {
+  const requests: Array<{ messages: string[]; queuedIds: number[]; bytes: number; sessionId: string }> = []
+  const emptyQueuedIds: number[] = []
   for (const part of parts) {
-    const bytes = sumBytes(part.messages) + part.messages.length
-    let current = requests[requests.length - 1]
-    if (!current || current.bytes + bytes > maxBytes) {
-      current = { messages: [], queuedIds: [], bytes: 0 }
-      requests.push(current)
+    let last: (typeof requests)[number] | undefined
+    for (const message of part.messages) {
+      const sessionId = sessionIdOf(message)
+      if (!sessionId) {
+        continue
+      }
+      const bytes = computeBytesCount(message) + 1
+      last = requests[requests.length - 1]
+      if (!last || last.sessionId !== sessionId || last.bytes + bytes > maxBytes) {
+        last = { messages: [], queuedIds: [], bytes: 0, sessionId }
+        requests.push(last)
+      }
+      last.messages.push(message)
+      last.bytes += bytes
     }
-    current.messages.push(...part.messages)
-    current.bytes += bytes
     if (part.queuedId !== undefined) {
-      current.queuedIds.push(part.queuedId)
+      if (last) {
+        last.queuedIds.push(part.queuedId)
+      } else {
+        emptyQueuedIds.push(part.queuedId)
+      }
     }
   }
-  return requests
+  return { requests, emptyQueuedIds }
+}
+
+function sessionIdOf(message: string): string | undefined {
+  try {
+    const event = JSON.parse(message) as { session?: { id?: unknown } }
+    return event.session && typeof event.session.id === 'string' ? event.session.id : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function sumBytes(messages: string[]) {
@@ -474,15 +512,43 @@ function writeOwnRecord(db: IDBDatabase, record: UnsentRecord) {
   }
 }
 
-/** Gives a claim back without counting the attempt, as when recovery was only metered. */
-function releaseClaim(db: IDBDatabase, record: UnsentRecord) {
+/**
+ * Changes a record this page claimed, unless it changed hands meanwhile: deleted (consent withdrawn,
+ * or sent), claimed by another page once the claim expired, or rewritten by its page, which is alive.
+ */
+function updateClaimedRecord(
+  db: IDBDatabase,
+  claimed: UnsentRecord,
+  claimerId: string,
+  update: ((current: UnsentRecord) => UnsentRecord) | 'delete',
+  withQueued = false
+) {
   try {
-    db.transaction(UNSENT_EVENTS_STORE, 'readwrite')
-      .objectStore(UNSENT_EVENTS_STORE)
-      .put({ ...record, claimedBy: undefined, claimedAt: undefined, attempts: Math.max(0, (record.attempts || 1) - 1) })
+    const transaction = db.transaction([UNSENT_EVENTS_STORE, QUEUED_PAYLOADS_STORE], 'readwrite')
+    const store = transaction.objectStore(UNSENT_EVENTS_STORE)
+    const request = store.get(claimed.pageId)
+    request.onsuccess = monitor(() => {
+      const current = request.result as UnsentRecord | undefined
+      if (!current || current.claimedBy !== claimerId || current.updatedAt !== claimed.updatedAt) {
+        return
+      }
+      if (update === 'delete') {
+        store.delete(claimed.pageId)
+        if (withQueued) {
+          transaction.objectStore(QUEUED_PAYLOADS_STORE).delete(pageRange(claimed.pageId))
+        }
+      } else {
+        store.put(update(current))
+      }
+    })
   } catch {
     // the claim expires on its own
   }
+}
+
+/** Deletes a record this page claimed and sent, or gave up (with its queued payloads). */
+function deleteClaimedRecord(db: IDBDatabase, claimed: UnsentRecord, claimerId: string, withQueued = false) {
+  updateClaimedRecord(db, claimed, claimerId, 'delete', withQueued)
 }
 
 function putQueuedPayload(db: IDBDatabase, payload: QueuedPayloadRecord) {

@@ -59,6 +59,13 @@ export function sendWithRetryStrategy(
 }
 
 function enqueue(state: RetryState, payload: Payload) {
+  if (state.queuedPayloads.isFull()) {
+    // Dropped: nothing will send it any more.
+    if (payload.onSettled) {
+      payload.onSettled()
+    }
+    return
+  }
   if (payload.onQueued) {
     payload.onQueued()
   }

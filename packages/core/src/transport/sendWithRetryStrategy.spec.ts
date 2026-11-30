@@ -72,6 +72,24 @@ describe('sendWithRetryStrategy', () => {
       expect(onSettled).toHaveBeenCalledTimes(1)
     })
 
+    it('settles a payload the full retry queue drops', () => {
+      sendRequest({ bytesCount: MAX_QUEUE_BYTES_COUNT })
+      sendMock.respondWith(0, { status: 500 })
+      const onQueued = jasmine.createSpy('onQueued')
+      const onSettled = jasmine.createSpy('onSettled')
+
+      sendWithRetryStrategy(
+        { data: 'a', bytesCount: 1, onQueued, onSettled },
+        state,
+        sendMock.sendStrategy,
+        ENDPOINT_TYPE,
+        reportErrorSpy
+      )
+
+      expect(onQueued).not.toHaveBeenCalled()
+      expect(onSettled).toHaveBeenCalledTimes(1)
+    })
+
     it('tells a payload when the retry queue holds it', () => {
       const onQueued = jasmine.createSpy('onQueued')
       sendWithRetryStrategy(
