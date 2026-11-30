@@ -169,11 +169,17 @@ export function createBatch({
       if (upsertMessages) {
         encoder.write(encoder.isEmpty ? upsertMessages : `\n${upsertMessages}`)
       }
-      // A beacon reports nothing back: sent on exit counts as received.
+      // A beacon reports nothing back: sent on exit counts as received (see below).
       const settle = pageMightExit ? (payload: Payload) => payload : holdUntilSettled(flushedMessages)
       encoder.finish((encoderResult) => {
         send(settle(formatPayloadFromEncoder(encoderResult)))
       })
+    }
+    // Sent on exit counts as received, unless the retry queue already holds payloads: the intake is
+    // failing then, and the beacon is most likely lost too. Kept as queued, so a later page sends
+    // them; the intake drops them if the beacon did get through.
+    if (pageMightExit && onPendingChange && flushedMessages.length && inFlight.some((payload) => payload.queued)) {
+      inFlight.push({ id: nextPayloadId++, messages: flushedMessages, queued: true })
     }
     notifyPendingChange()
   }

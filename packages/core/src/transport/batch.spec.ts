@@ -303,6 +303,21 @@ describe('batch', () => {
       expect(last()).toEqual({ unsent: ['{"message":"next"}'], queued: [] })
     })
 
+    it('keeps messages sent on page exit while the retry queue holds payloads', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onQueued!()
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last().queued.map((payload) => payload.messages)).toEqual([
+        ['{"message":"hello"}'],
+        ['{"message":"last"}'],
+      ])
+      expect(transport.sendOnExit).toHaveBeenCalled()
+    })
+
     it('counts messages sent on page exit as received', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush('before_unload')
