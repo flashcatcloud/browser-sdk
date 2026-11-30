@@ -94,6 +94,9 @@ function send(
     state.bandwidthMonitor.remove(payload)
     if (!shouldRetryRequest(response)) {
       state.transportStatus = TransportStatus.UP
+      if (payload.onSettled) {
+        payload.onSettled()
+      }
       onSuccess()
     } else {
       // do not consider transport down if another ongoing request could succeed

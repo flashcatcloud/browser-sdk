@@ -1,5 +1,6 @@
 import { registerCleanupTask } from '@flashcatcloud/browser-core/test'
-import type { Payload } from '@flashcatcloud/browser-core'
+import { TrackingConsent, createTrackingConsentState } from '@flashcatcloud/browser-core'
+import type { Payload, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
 import type { UnsentRecord } from './unsentEventsMirror'
 import {
@@ -61,8 +62,8 @@ describe('startUnsentEventsMirror', () => {
     }
   }
 
-  function start() {
-    const mirror = startUnsentEventsMirror(configuration)
+  function start(consent: TrackingConsentState = createTrackingConsentState(TrackingConsent.GRANTED)) {
+    const mirror = startUnsentEventsMirror(configuration, consent)
     registerCleanupTask(mirror.stop)
     return mirror
   }
@@ -210,6 +211,25 @@ describe('startUnsentEventsMirror', () => {
 
     await waitFor(async () => (await readRecords()).length === 2)
     expect(fetchSpy).toHaveBeenCalledTimes(MAX_RECOVERED_PER_START)
+  })
+
+  it("deletes the application's copies when tracking consent is withdrawn", async () => {
+    await putRecords(
+      orphan({ pageId: 'recent', updatedAt: Date.now() - 1000 }),
+      orphan({ pageId: 'other-app', applicationId: 'other' })
+    )
+    const consent = createTrackingConsentState(TrackingConsent.GRANTED)
+    const mirror = start(consent)
+    mirror.onPendingChange(['a'])
+    await waitFor(async () => (await readRecords()).length === 3)
+
+    consent.update(TrackingConsent.NOT_GRANTED)
+
+    await waitFor(async () => (await readRecords()).length === 1)
+    expect((await readRecords())[0].pageId).toBe('other-app')
+    mirror.onPendingChange(['a', 'b'])
+    await new Promise((resolve) => window.setTimeout(resolve, 1500))
+    expect((await readRecords()).length).toBe(1)
   })
 
   it('drops copies too old for the intake to accept', async () => {

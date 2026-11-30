@@ -53,6 +53,26 @@ describe('sendWithRetryStrategy', () => {
     clock.cleanup()
   })
 
+  describe('settling', () => {
+    it('settles a payload once the intake answers for good, not while it is retried', () => {
+      const onSettled = jasmine.createSpy('onSettled')
+      sendWithRetryStrategy(
+        { data: 'a', bytesCount: 1, onSettled },
+        state,
+        sendMock.sendStrategy,
+        ENDPOINT_TYPE,
+        reportErrorSpy
+      )
+
+      sendMock.respondWith(0, { status: 500 })
+      expect(onSettled).not.toHaveBeenCalled()
+
+      clock.tick(INITIAL_BACKOFF_TIME)
+      sendMock.respondWith(1, { status: 200 })
+      expect(onSettled).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('nominal cases:', () => {
     it('should send request when no bandwidth limit reached', () => {
       sendRequest()

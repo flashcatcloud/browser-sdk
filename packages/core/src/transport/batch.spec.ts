@@ -280,12 +280,22 @@ describe('batch', () => {
       expect(pending[pending.length - 1]).toEqual(['{"message":"hello"}', '{"message":"v2"}'])
     })
 
-    it('reports nothing pending once the messages are handed to the request', () => {
+    it('keeps the messages handed to the request pending until it settles', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush()
 
+      expect(pending[pending.length - 1]).toEqual(['{"message":"hello"}'])
+      const payload = transport.send.calls.mostRecent().args[0]
+      payload.onSettled!()
       expect(pending[pending.length - 1]).toEqual([])
-      expect(transport.send).toHaveBeenCalled()
+    })
+
+    it('counts messages sent on page exit as received', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush('before_unload')
+
+      expect(pending[pending.length - 1]).toEqual([])
+      expect(transport.sendOnExit).toHaveBeenCalled()
     })
   })
 })

@@ -37,7 +37,8 @@ describe('withheld events through the real batch', () => {
         new Observable(),
         session,
         createIdentityEncoder,
-        noopRecorderApi
+        noopRecorderApi,
+        createTrackingConsentState(TrackingConsent.GRANTED)
       )
       registerCleanupTask(() => {
         batch.stop()
@@ -84,7 +85,8 @@ describe('withheld events through the real batch', () => {
         new Observable(),
         session,
         createIdentityEncoder,
-        noopRecorderApi
+        noopRecorderApi,
+        createTrackingConsentState(TrackingConsent.GRANTED)
       )
       registerCleanupTask(() => {
         tracker.stop()

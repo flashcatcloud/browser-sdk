@@ -31,6 +31,11 @@ export interface Payload {
    * the page did manage to send.
    */
   recovered?: boolean
+  /**
+   * FLASHCAT FORK - called once the intake has answered and the payload will not be retried, so its
+   * events are no longer at risk if the page dies (see createBatch's onPendingChange).
+   */
+  onSettled?: () => void
 }
 
 export interface RetryInfo {

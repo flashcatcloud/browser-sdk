@@ -5,6 +5,7 @@ import type {
   RawError,
   PageMayExitEvent,
   Encoder,
+  TrackingConsentState,
 } from '@flashcatcloud/browser-core'
 import {
   DeflateEncoderStreamId,
@@ -28,11 +29,12 @@ export function startRumBatch(
   pageMayExitObservable: Observable<PageMayExitEvent>,
   sessionManager: RumSessionManager,
   createEncoder: (streamId: DeflateEncoderStreamId) => Encoder,
-  recorderApi: RecorderApi
+  recorderApi: RecorderApi,
+  trackingConsentState: TrackingConsentState
 ) {
   const replica = configuration.replica
   // FLASHCAT FORK - a copy of the unsent RUM events survives the page dying with them.
-  const unsentEventsMirror = startUnsentEventsMirror(configuration)
+  const unsentEventsMirror = startUnsentEventsMirror(configuration, trackingConsentState)
 
   const batch = startBatchWithReplica(
     configuration,

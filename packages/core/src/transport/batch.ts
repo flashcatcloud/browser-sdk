@@ -27,19 +27,37 @@ export function createBatch({
   flushController: FlushController
   messageBytesLimit: number
   /**
-   * FLASHCAT FORK - called with the serialized messages not sent yet, each time they change: after a
-   * message is added, and with an empty list once they are handed to the request. The encoder may
-   * hold them compressed in a worker, out of reach, so the batch keeps the plain messages for this.
+   * FLASHCAT FORK - called with the serialized messages the intake has not received yet, each time
+   * they change: the ones in the batch, and the ones handed to the request until it settles (they
+   * may wait in its retry queue). Messages sent on page exit count as received: a beacon reports
+   * nothing back. The encoder may hold messages compressed in a worker, out of reach, so the batch
+   * keeps the plain ones for this.
    */
   onPendingChange?: (pendingMessages: string[]) => void
 }): Batch {
   let upsertBuffer: { [key: string]: string } = {}
   let pendingAdded: string[] = []
+  let inFlight: string[][] = []
 
   function notifyPendingChange() {
     if (onPendingChange) {
-      onPendingChange(pendingAdded.concat(objectValues(upsertBuffer)))
+      onPendingChange(([] as string[]).concat(...inFlight, pendingAdded, objectValues(upsertBuffer)))
     }
+  }
+
+  // Registered when flushed, as the encoder may only produce the payload later.
+  function holdUntilSettled(messages: string[]): (payload: Payload) => Payload {
+    if (!onPendingChange || !messages.length) {
+      return (payload) => payload
+    }
+    inFlight.push(messages)
+    return (payload) => ({
+      ...payload,
+      onSettled: () => {
+        inFlight = inFlight.filter((entry) => entry !== messages)
+        notifyPendingChange()
+      },
+    })
   }
   const flushSubscription = flushController.flushObservable.subscribe((event) => flush(event))
 
@@ -91,10 +109,10 @@ export function createBatch({
   }
 
   function flush(event: FlushEvent) {
+    const flushedMessages = onPendingChange ? pendingAdded.concat(objectValues(upsertBuffer)) : []
     const upsertMessages = objectValues(upsertBuffer).join('\n')
     upsertBuffer = {}
     pendingAdded = []
-    notifyPendingChange()
 
     const pageMightExit = isPageExitReason(event.reason)
     const send = pageMightExit ? request.sendOnExit : request.send
@@ -126,10 +144,13 @@ export function createBatch({
       if (upsertMessages) {
         encoder.write(encoder.isEmpty ? upsertMessages : `\n${upsertMessages}`)
       }
+      // A beacon reports nothing back: sent on exit counts as received.
+      const settle = pageMightExit ? (payload: Payload) => payload : holdUntilSettled(flushedMessages)
       encoder.finish((encoderResult) => {
-        send(formatPayloadFromEncoder(encoderResult))
+        send(settle(formatPayloadFromEncoder(encoderResult)))
       })
     }
+    notifyPendingChange()
   }
 
   return {

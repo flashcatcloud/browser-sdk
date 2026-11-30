@@ -11,7 +11,7 @@ import {
   noop,
   setTimeout,
 } from '@flashcatcloud/browser-core'
-import type { TimeoutId } from '@flashcatcloud/browser-core'
+import type { TimeoutId, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
 
 export const UNSENT_EVENTS_DB = '_fc_rum'
@@ -58,10 +58,11 @@ export interface UnsentRecord {
  * HEARTBEAT_INTERVAL while it holds events, so a copy left alone for ORPHAN_DELAY is a dead page's.
  * Several new pages may find the same copy; the one whose transaction claims it sends it.
  *
- * Only the RUM batch is mirrored, not session replay segments. Events already handed to the
- * request (including those waiting in its retry queue) are not.
+ * Only the RUM batch is mirrored, not session replay segments. Events handed to the request stay
+ * in the copy until the intake answers for good. Withdrawn tracking consent deletes this
+ * application's copies, this page's and the ones dead pages left.
  */
-export function startUnsentEventsMirror(configuration: RumConfiguration) {
+export function startUnsentEventsMirror(configuration: RumConfiguration, trackingConsentState: TrackingConsentState) {
   const indexedDB = getIndexedDB()
   if (!indexedDB) {
     return { onPendingChange: noop, stop: noop }
@@ -75,8 +76,23 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
   let writeTimeoutId: TimeoutId | undefined
   let stopped = false
 
+  const consentSubscription = trackingConsentState.observable.subscribe(() => {
+    if (trackingConsentState.isGranted() || stopped) {
+      return
+    }
+    stopped = true
+    clearTimeout(writeTimeoutId)
+    if (db) {
+      deleteApplicationRecords(db, applicationId)
+    }
+  })
+
   openDatabase(indexedDB, (opened) => {
     if (stopped) {
+      if (!trackingConsentState.isGranted()) {
+        // Withdrawn before the database opened; the deletes run before the connection closes.
+        deleteApplicationRecords(opened, applicationId)
+      }
       opened.close()
       return
     }
@@ -93,6 +109,9 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
   })
 
   function onPendingChange(messages: string[]) {
+    if (stopped) {
+      return
+    }
     latest = messages
     clearTimeout(writeTimeoutId)
     writeTimeoutId = undefined
@@ -201,6 +220,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
     onPendingChange,
     stop: () => {
       stopped = true
+      consentSubscription.unsubscribe()
       clearTimeout(writeTimeoutId)
       if (db) {
         db.close()
@@ -287,6 +307,16 @@ function writeOwnRecord(db: IDBDatabase, record: UnsentRecord) {
   } catch {
     // quota exceeded or database closed: the copy is skipped, sending is unaffected
   }
+}
+
+function deleteApplicationRecords(db: IDBDatabase, applicationId: string) {
+  readAllRecords(db, (records) => {
+    for (const record of records) {
+      if (record.applicationId === applicationId) {
+        deleteRecord(db, record.pageId)
+      }
+    }
+  })
 }
 
 function deleteRecord(db: IDBDatabase, id: string) {
