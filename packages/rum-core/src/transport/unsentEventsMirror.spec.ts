@@ -3,6 +3,8 @@ import type { Payload } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
 import type { UnsentRecord } from './unsentEventsMirror'
 import {
+  MAX_RECOVERED_PER_START,
+  MAX_SEND_ATTEMPTS,
   MIRROR_MAX_BYTES,
   ORPHAN_DELAY,
   RECOVERED_MAX_AGE,
@@ -71,8 +73,7 @@ describe('startUnsentEventsMirror', () => {
       pageId: 'dead-page',
       applicationId: 'app',
       messages: ['{"type":"action"}', '{"type":"view"}'],
-      flushAfter: now - 1000,
-      updatedAt: now - 2000,
+      updatedAt: now - ORPHAN_DELAY - 1000,
       ...overrides,
     }
   }
@@ -93,7 +94,33 @@ describe('startUnsentEventsMirror', () => {
     const [record] = await readRecords()
     expect(record.messages).toEqual(['a', 'b'])
     expect(record.applicationId).toBe('app')
-    expect(record.flushAfter).toBeGreaterThanOrEqual(before + ORPHAN_DELAY)
+    expect(record.updatedAt).toBeGreaterThanOrEqual(before)
+  })
+
+  it('writes no copy of a message too big to keep', async () => {
+    const mirror = start()
+    mirror.onPendingChange(['a'])
+    await waitFor(async () => (await readRecords()).length === 1)
+
+    mirror.onPendingChange(['a', 'x'.repeat(MIRROR_MAX_BYTES + 1)])
+
+    await waitFor(async () => (await readRecords()).length === 0, 3000)
+  })
+
+  it('keeps the claim another page holds on its copy', async () => {
+    const mirror = start()
+    mirror.onPendingChange(['a'])
+    await waitFor(async () => (await readRecords()).length === 1)
+    const [own] = await readRecords()
+    const claimedAt = Date.now()
+    await putRecords({ ...own, claimedBy: 'other-page', claimedAt })
+
+    mirror.onPendingChange(['a', 'b'])
+
+    await waitFor(async () => (await readRecords())[0].messages.length === 2, 3000)
+    const [record] = await readRecords()
+    expect(record.claimedBy).toBe('other-page')
+    expect(record.claimedAt).toBe(claimedAt)
   })
 
   it('removes the copy once the messages are handed to the request', async () => {
@@ -120,7 +147,7 @@ describe('startUnsentEventsMirror', () => {
 
   it('leaves copies that may still belong to a live page, and other applications', async () => {
     await putRecords(
-      orphan({ pageId: 'recent', flushAfter: Date.now() + ORPHAN_DELAY }),
+      orphan({ pageId: 'recent', updatedAt: Date.now() - 1000 }),
       orphan({ pageId: 'other-app', applicationId: 'other' })
     )
 
@@ -154,6 +181,37 @@ describe('startUnsentEventsMirror', () => {
     expect(record.claimedAt).toBeDefined()
   })
 
+  it('drops a copy the intake rejects', async () => {
+    fetchSpy.and.callFake(() => Promise.resolve(new Response(null, { status: 400 })))
+    await putRecords(orphan())
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+  })
+
+  it('gives a copy up after its last attempt fails', async () => {
+    fetchSpy.and.callFake(() => Promise.reject(new TypeError('network')))
+    await putRecords(orphan({ attempts: MAX_SEND_ATTEMPTS - 1 }))
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+  })
+
+  it('sends a bounded number of copies per start', async () => {
+    const records = []
+    for (let i = 0; i < MAX_RECOVERED_PER_START + 2; i++) {
+      records.push(orphan({ pageId: `dead-${i}` }))
+    }
+    await putRecords(...records)
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 2)
+    expect(fetchSpy).toHaveBeenCalledTimes(MAX_RECOVERED_PER_START)
+  })
+
   it('drops copies too old for the intake to accept', async () => {
     await putRecords(orphan({ updatedAt: Date.now() - RECOVERED_MAX_AGE - 1000 }))
 
@@ -167,6 +225,7 @@ describe('startUnsentEventsMirror', () => {
 describe('keepNewest', () => {
   it('drops the oldest messages beyond the limit', () => {
     expect(keepNewest(['aa', 'bb', 'cc'], 4)).toEqual(['bb', 'cc'])
+    expect(keepNewest(['aa', '中文'], 6)).toEqual(['中文'], 'counted in UTF-8 bytes')
     expect(keepNewest(['aa', 'bb'], MIRROR_MAX_BYTES)).toEqual(['aa', 'bb'])
     expect(keepNewest(['toolong'], 3)).toEqual([])
   })

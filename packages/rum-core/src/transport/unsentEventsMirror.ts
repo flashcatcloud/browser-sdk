@@ -7,6 +7,7 @@ import {
   computeBytesCount,
   dateNow,
   generateUUID,
+  monitor,
   noop,
   setTimeout,
 } from '@flashcatcloud/browser-core'
@@ -18,13 +19,19 @@ export const UNSENT_EVENTS_STORE = 'unsent'
 
 /** The copy is written at most this often: writing on every event costs too much CPU. */
 export const MIRROR_WRITE_INTERVAL = ONE_SECOND
+/** While it holds unsent events, a live page rewrites its copy at least this often. */
+export const HEARTBEAT_INTERVAL = 20 * ONE_SECOND
 /**
- * A live page sends what it holds within the batch flush timeout (30 s) while visible, and at once
- * when hidden; data older than this belongs to a page that died.
+ * A copy not rewritten for this long belongs to a page that died. Well above the heartbeat: the
+ * timers of a long hidden tab may run only once a minute.
  */
-export const ORPHAN_DELAY = ONE_MINUTE
+export const ORPHAN_DELAY = 3 * ONE_MINUTE
 /** A claim older than this is taken to have failed (the claiming page died too). */
 export const CLAIM_TIMEOUT = ONE_MINUTE
+/** Sends of one copy before it is given up. */
+export const MAX_SEND_ATTEMPTS = 3
+/** Copies sent by one page start, so many dead pages do not burst requests from the next one. */
+export const MAX_RECOVERED_PER_START = 10
 /** Matches how late the intake accepts recovered events. */
 export const RECOVERED_MAX_AGE = 7 * ONE_DAY
 /** Room for one batch (16 KB by default) with margin; the oldest messages go first beyond it. */
@@ -34,10 +41,10 @@ export interface UnsentRecord {
   pageId: string
   applicationId: string
   messages: string[]
-  flushAfter: number
   updatedAt: number
   claimedBy?: string
   claimedAt?: number
+  attempts?: number
 }
 
 /**
@@ -47,11 +54,12 @@ export interface UnsentRecord {
  * A page that leaves normally sends what it holds on its way out (pageMayExit). One whose renderer
  * crashes, or whose browser is killed, cannot: the batch dies with it. Its copy stays in IndexedDB,
  * and the next page of the same site and application sends it, tagged `recovered` so the intake
- * accepts it late and drops what the page did manage to send. No page is judged alive or dead: a
- * copy whose oldest event is older than ORPHAN_DELAY cannot belong to a live page. Several new pages
- * may find the same copy; the one whose transaction claims it sends it.
+ * accepts it late and drops what the page did manage to send. A live page rewrites its copy every
+ * HEARTBEAT_INTERVAL while it holds events, so a copy left alone for ORPHAN_DELAY is a dead page's.
+ * Several new pages may find the same copy; the one whose transaction claims it sends it.
  *
- * Only the RUM batch is mirrored, not session replay segments.
+ * Only the RUM batch is mirrored, not session replay segments. Events already handed to the
+ * request (including those waiting in its retry queue) are not.
  */
 export function startUnsentEventsMirror(configuration: RumConfiguration) {
   const indexedDB = getIndexedDB()
@@ -63,7 +71,6 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
   const applicationId = configuration.applicationId
   let db: IDBDatabase | undefined
   let latest: string[] = []
-  let firstPendingAt: number | undefined
   let lastWriteAt = 0
   let writeTimeoutId: TimeoutId | undefined
   let stopped = false
@@ -74,6 +81,11 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
       return
     }
     db = opened
+    // A newer SDK upgrading the database must not wait on this page.
+    opened.onversionchange = monitor(() => {
+      opened.close()
+      db = undefined
+    })
     recoverOrphans(opened)
     if (latest.length) {
       scheduleWrite()
@@ -81,52 +93,48 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
   })
 
   function onPendingChange(messages: string[]) {
+    latest = messages
+    clearTimeout(writeTimeoutId)
+    writeTimeoutId = undefined
     if (!messages.length) {
       // Handed to the request: nothing left to lose.
-      latest = []
-      firstPendingAt = undefined
-      clearTimeout(writeTimeoutId)
-      writeTimeoutId = undefined
       if (db) {
         deleteRecord(db, pageId)
       }
       return
     }
-    if (firstPendingAt === undefined) {
-      firstPendingAt = dateNow()
-    }
-    latest = messages
     scheduleWrite()
   }
 
-  function scheduleWrite() {
+  function scheduleWrite(delay = Math.max(0, lastWriteAt + MIRROR_WRITE_INTERVAL - dateNow())) {
     if (writeTimeoutId !== undefined || !db) {
       return
     }
-    const delay = Math.max(0, lastWriteAt + MIRROR_WRITE_INTERVAL - dateNow())
     writeTimeoutId = setTimeout(() => {
       writeTimeoutId = undefined
-      if (!db || !latest.length || firstPendingAt === undefined) {
+      if (!db || !latest.length) {
         return
       }
       lastWriteAt = dateNow()
-      putRecord(db, {
-        pageId,
-        applicationId,
-        messages: keepNewest(latest, MIRROR_MAX_BYTES),
-        flushAfter: firstPendingAt + ORPHAN_DELAY,
-        updatedAt: lastWriteAt,
-      })
+      const messages = keepNewest(latest, MIRROR_MAX_BYTES)
+      if (messages.length) {
+        writeOwnRecord(db, { pageId, applicationId, messages, updatedAt: lastWriteAt })
+      } else {
+        deleteRecord(db, pageId)
+      }
+      scheduleWrite(HEARTBEAT_INTERVAL)
     }, delay)
   }
 
   function recoverOrphans(database: IDBDatabase) {
     readAllRecords(database, (records) => {
       const now = dateNow()
+      let claims = 0
       for (const record of records) {
-        if (record.updatedAt < now - RECOVERED_MAX_AGE) {
+        if (!isRecord(record) || record.updatedAt < now - RECOVERED_MAX_AGE) {
           deleteRecord(database, record.pageId)
-        } else if (isClaimable(record, now)) {
+        } else if (claims < MAX_RECOVERED_PER_START && isClaimable(record, now)) {
+          claims += 1
           claimRecord(database, record.pageId, (claimed) => sendRecovered(database, claimed))
         }
       }
@@ -137,7 +145,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
     return (
       record.pageId !== pageId &&
       record.applicationId === applicationId &&
-      record.flushAfter <= now &&
+      record.updatedAt <= now - ORPHAN_DELAY &&
       (record.claimedAt === undefined || record.claimedAt < now - CLAIM_TIMEOUT)
     )
   }
@@ -149,18 +157,18 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
       const store = transaction.objectStore(UNSENT_EVENTS_STORE)
       let claimed: UnsentRecord | undefined
       const request = store.get(id)
-      request.onsuccess = () => {
+      request.onsuccess = monitor(() => {
         const record = request.result as UnsentRecord | undefined
-        if (record && isClaimable(record, dateNow())) {
-          claimed = { ...record, claimedBy: pageId, claimedAt: dateNow() }
+        if (record && isRecord(record) && isClaimable(record, dateNow())) {
+          claimed = { ...record, claimedBy: pageId, claimedAt: dateNow(), attempts: (record.attempts || 0) + 1 }
           store.put(claimed)
         }
-      }
-      transaction.oncomplete = () => {
+      })
+      transaction.oncomplete = monitor(() => {
         if (claimed) {
           callback(claimed)
         }
-      }
+      })
     } catch {
       // the database is unusable: leave the copy for a later page
     }
@@ -173,12 +181,20 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
       bytesCount: computeBytesCount(data),
       recovered: true,
     })
-    fetch(url, { method: 'POST', body: data, mode: 'cors' }).then((response) => {
-      if (response.ok) {
-        deleteRecord(database, record.pageId)
-      }
-      // otherwise the claim expires and a later page tries again
-    }, noop)
+    fetch(url, { method: 'POST', body: data, mode: 'cors' }).then(
+      monitor((response: Response) => {
+        // A rejected copy is not sent again; a failed one is, by a later page once the claim
+        // expires, up to MAX_SEND_ATTEMPTS.
+        if (response.ok || isRejected(response.status) || (record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
+          deleteRecord(database, record.pageId)
+        }
+      }),
+      monitor(() => {
+        if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
+          deleteRecord(database, record.pageId)
+        }
+      })
+    )
   }
 
   return {
@@ -193,15 +209,32 @@ export function startUnsentEventsMirror(configuration: RumConfiguration) {
   }
 }
 
-/** The newest messages that fit in maxBytes, oldest first (string length as an estimate). */
+/** The newest messages that fit in maxBytes (UTF-8), oldest first. */
 export function keepNewest(messages: string[], maxBytes: number) {
   let total = 0
   let start = messages.length
-  while (start > 0 && total + messages[start - 1].length <= maxBytes) {
+  while (start > 0) {
+    const bytes = computeBytesCount(messages[start - 1])
+    if (total + bytes > maxBytes) {
+      break
+    }
     start -= 1
-    total += messages[start].length
+    total += bytes
   }
   return messages.slice(start)
+}
+
+function isRejected(status: number) {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
+function isRecord(record: UnsentRecord) {
+  return (
+    typeof record.pageId === 'string' &&
+    typeof record.updatedAt === 'number' &&
+    Array.isArray(record.messages) &&
+    record.messages.every((message) => typeof message === 'string')
+  )
 }
 
 function getIndexedDB(): IDBFactory | undefined {
@@ -216,10 +249,10 @@ function getIndexedDB(): IDBFactory | undefined {
 function openDatabase(indexedDB: IDBFactory, callback: (db: IDBDatabase) => void) {
   try {
     const request = indexedDB.open(UNSENT_EVENTS_DB, 1)
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = monitor(() => {
       request.result.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
-    }
-    request.onsuccess = () => callback(request.result)
+    })
+    request.onsuccess = monitor(() => callback(request.result))
     request.onerror = noop
   } catch {
     // IndexedDB unusable (private mode in some browsers): nothing is mirrored
@@ -229,15 +262,28 @@ function openDatabase(indexedDB: IDBFactory, callback: (db: IDBDatabase) => void
 function readAllRecords(db: IDBDatabase, callback: (records: UnsentRecord[]) => void) {
   try {
     const request = db.transaction(UNSENT_EVENTS_STORE, 'readonly').objectStore(UNSENT_EVENTS_STORE).getAll()
-    request.onsuccess = () => callback(request.result as UnsentRecord[])
+    request.onsuccess = monitor(() => callback(request.result as UnsentRecord[]))
   } catch {
     // nothing to recover
   }
 }
 
-function putRecord(db: IDBDatabase, record: UnsentRecord) {
+/**
+ * Writes this page's copy, keeping a claim another page holds on it: that page took this one for
+ * dead and is sending the copy, and a later page must not send it a third time.
+ */
+function writeOwnRecord(db: IDBDatabase, record: UnsentRecord) {
   try {
-    db.transaction(UNSENT_EVENTS_STORE, 'readwrite').objectStore(UNSENT_EVENTS_STORE).put(record)
+    const store = db.transaction(UNSENT_EVENTS_STORE, 'readwrite').objectStore(UNSENT_EVENTS_STORE)
+    const request = store.get(record.pageId)
+    request.onsuccess = monitor(() => {
+      const existing = request.result as UnsentRecord | undefined
+      store.put(
+        existing && existing.claimedAt !== undefined
+          ? { ...record, claimedBy: existing.claimedBy, claimedAt: existing.claimedAt, attempts: existing.attempts }
+          : record
+      )
+    })
   } catch {
     // quota exceeded or database closed: the copy is skipped, sending is unaffected
   }
