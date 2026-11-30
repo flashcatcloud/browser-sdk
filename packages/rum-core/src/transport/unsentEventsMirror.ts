@@ -1,6 +1,7 @@
 import {
   ONE_DAY,
   ONE_KIBI_BYTE,
+  ONE_MEBI_BYTE,
   ONE_MINUTE,
   ONE_SECOND,
   clearTimeout,
@@ -11,32 +12,40 @@ import {
   noop,
   setTimeout,
 } from '@flashcatcloud/browser-core'
-import type { TimeoutId, TrackingConsentState } from '@flashcatcloud/browser-core'
+import type { PendingMessages, TimeoutId, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
 
 export const UNSENT_EVENTS_DB = '_fc_rum'
 export const UNSENT_EVENTS_STORE = 'unsent'
+export const QUEUED_PAYLOADS_STORE = 'queued'
+export const DB_VERSION = 2
 
-/** The copy is written at most this often: writing on every event costs too much CPU. */
+/** The record is written at most this often: writing on every event costs too much CPU. */
 export const MIRROR_WRITE_INTERVAL = ONE_SECOND
-/** While it holds unsent events, a live page rewrites its copy at least this often. */
+/** While it holds events the intake has not received, a live page rewrites its record this often. */
 export const HEARTBEAT_INTERVAL = 20 * ONE_SECOND
 /**
- * A copy not rewritten for this long belongs to a page that died. Well above the heartbeat: the
+ * A record not rewritten for this long belongs to a page that died. Well above the heartbeat: the
  * timers of a long hidden tab may run only once a minute.
  */
 export const ORPHAN_DELAY = 3 * ONE_MINUTE
 /** A claim older than this is taken to have failed (the claiming page died too). */
 export const CLAIM_TIMEOUT = ONE_MINUTE
-/** Sends of one copy before it is given up. */
+/** Recoveries of one page's events before they are given up. */
 export const MAX_SEND_ATTEMPTS = 3
-/** Copies sent by one page start, so many dead pages do not burst requests from the next one. */
+/** Dead pages recovered by one page start. */
 export const MAX_RECOVERED_PER_START = 10
 /** Matches how late the intake accepts recovered events. */
 export const RECOVERED_MAX_AGE = 7 * ONE_DAY
-/** Room for one batch (16 KB by default) with margin; the oldest messages go first beyond it. */
+/** Room for the batch being filled (16 KB by default) with margin; the oldest messages go first. */
 export const MIRROR_MAX_BYTES = 64 * ONE_KIBI_BYTE
+/** Payloads held in the retry queue kept per page, and their total size; the oldest go first. */
+export const MAX_QUEUED_PAYLOADS = 30
+export const QUEUED_MAX_BYTES = ONE_MEBI_BYTE
+/** Size of one recovery request. */
+export const RECOVERED_REQUEST_MAX_BYTES = 64 * ONE_KIBI_BYTE
 
+/** A page's record: the batch it has not handed to the request yet, and its heartbeat. */
 export interface UnsentRecord {
   pageId: string
   applicationId: string
@@ -47,20 +56,38 @@ export interface UnsentRecord {
   attempts?: number
 }
 
+/** A payload the page's request holds in its retry queue, written once. */
+export interface QueuedPayloadRecord {
+  pageId: string
+  id: number
+  messages: string[]
+}
+
+interface QueuedEntry {
+  id: number
+  messages: string[]
+  bytes: number
+  written: boolean
+}
+
 /**
- * FLASHCAT FORK - keeps a copy of the RUM events this page has not sent yet in IndexedDB, and sends
- * the copies other pages left behind.
+ * FLASHCAT FORK - keeps a copy in IndexedDB of the RUM events the intake has not received from this
+ * page, and sends the copies other pages left behind.
  *
- * A page that leaves normally sends what it holds on its way out (pageMayExit). One whose renderer
- * crashes, or whose browser is killed, cannot: the batch dies with it. Its copy stays in IndexedDB,
- * and the next page of the same site and application sends it, tagged `recovered` so the intake
- * accepts it late and drops what the page did manage to send. A live page rewrites its copy every
- * HEARTBEAT_INTERVAL while it holds events, so a copy left alone for ORPHAN_DELAY is a dead page's.
- * Several new pages may find the same copy; the one whose transaction claims it sends it.
+ * A page that leaves normally sends its batch on its way out (pageMayExit), but the payloads waiting
+ * in its retry queue (intake down, network lost) are lost with it, and a page whose renderer
+ * crashes, or whose browser is killed, loses everything it holds. Two copies outlive it: the batch
+ * being filled (UNSENT_EVENTS_STORE, rewritten as it changes, small), and each payload held in the
+ * retry queue (QUEUED_PAYLOADS_STORE, written once, removed when the intake has it).
  *
- * Only the RUM batch is mirrored, not session replay segments. Events handed to the request stay
- * in the copy until the intake answers for good. Withdrawn tracking consent deletes this
- * application's copies, this page's and the ones dead pages left.
+ * The next page of the same site and application sends them, tagged `recovered` so the intake
+ * accepts them late and drops what the page did manage to send. A live page rewrites its record
+ * every HEARTBEAT_INTERVAL while it holds anything, so a record left alone for ORPHAN_DELAY is a
+ * dead page's. Several new pages may find the same record; the one whose transaction claims it sends
+ * it, with that page's queued payloads.
+ *
+ * Only the RUM batch is mirrored, not session replay segments. Withdrawn tracking consent deletes
+ * this application's copies, this page's and the ones dead pages left.
  */
 export function startUnsentEventsMirror(configuration: RumConfiguration, trackingConsentState: TrackingConsentState) {
   const indexedDB = getIndexedDB()
@@ -71,10 +98,13 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
   const pageId = generateUUID()
   const applicationId = configuration.applicationId
   let db: IDBDatabase | undefined
-  let latest: string[] = []
+  let unsent: string[] = []
+  let queued: QueuedEntry[] = []
   let lastWriteAt = 0
   let writeTimeoutId: TimeoutId | undefined
   let stopped = false
+  // Recovery requests go one at a time, so a page start never bursts them.
+  let sending: Promise<unknown> = Promise.resolve()
 
   const consentSubscription = trackingConsentState.observable.subscribe(() => {
     if (trackingConsentState.isGranted() || stopped) {
@@ -103,20 +133,43 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       db = undefined
     })
     recoverOrphans(opened)
-    if (latest.length) {
+    syncQueued(opened)
+    if (holdsAnything()) {
       scheduleWrite()
     }
   })
 
-  function onPendingChange(messages: string[]) {
+  function holdsAnything() {
+    return unsent.length > 0 || queued.length > 0
+  }
+
+  function onPendingChange(pending: PendingMessages) {
     if (stopped) {
       return
     }
-    latest = messages
+    unsent = pending.unsent
+    const previous = queued
+    queued = pending.queued.map(({ id, messages }) => {
+      for (const entry of previous) {
+        if (entry.id === id) {
+          return entry
+        }
+      }
+      return { id, messages, bytes: sumBytes(messages), written: false }
+    })
+    if (db) {
+      for (const entry of previous) {
+        if (entry.written && queued.indexOf(entry) < 0) {
+          deleteQueuedPayload(db, pageId, entry.id)
+        }
+      }
+      syncQueued(db)
+    }
+
     clearTimeout(writeTimeoutId)
     writeTimeoutId = undefined
-    if (!messages.length) {
-      // Handed to the request: nothing left to lose.
+    if (!holdsAnything()) {
+      // The intake has it all: nothing left to lose.
       if (db) {
         deleteRecord(db, pageId)
       }
@@ -125,22 +178,42 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
     scheduleWrite()
   }
 
+  /** Writes the newest queued payloads that fit, once each, and drops the oldest beyond. */
+  function syncQueued(database: IDBDatabase) {
+    let count = 0
+    let bytes = 0
+    for (let i = queued.length - 1; i >= 0; i--) {
+      const entry = queued[i]
+      if (count < MAX_QUEUED_PAYLOADS && bytes + entry.bytes <= QUEUED_MAX_BYTES) {
+        count += 1
+        bytes += entry.bytes
+        if (!entry.written) {
+          entry.written = true
+          putQueuedPayload(database, { pageId, id: entry.id, messages: entry.messages })
+        }
+      } else if (entry.written) {
+        entry.written = false
+        deleteQueuedPayload(database, pageId, entry.id)
+      }
+    }
+  }
+
   function scheduleWrite(delay = Math.max(0, lastWriteAt + MIRROR_WRITE_INTERVAL - dateNow())) {
     if (writeTimeoutId !== undefined || !db) {
       return
     }
     writeTimeoutId = setTimeout(() => {
       writeTimeoutId = undefined
-      if (!db || !latest.length) {
+      if (!db || !holdsAnything()) {
         return
       }
       lastWriteAt = dateNow()
-      const messages = keepNewest(latest, MIRROR_MAX_BYTES)
-      if (messages.length) {
-        writeOwnRecord(db, { pageId, applicationId, messages, updatedAt: lastWriteAt })
-      } else {
-        deleteRecord(db, pageId)
-      }
+      writeOwnRecord(db, {
+        pageId,
+        applicationId,
+        messages: keepNewest(unsent, MIRROR_MAX_BYTES),
+        updatedAt: lastWriteAt,
+      })
       scheduleWrite(HEARTBEAT_INTERVAL)
     }, delay)
   }
@@ -151,10 +224,14 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       let claims = 0
       for (const record of records) {
         if (!isRecord(record) || record.updatedAt < now - RECOVERED_MAX_AGE) {
-          deleteRecord(database, record.pageId)
+          deletePage(database, record.pageId)
         } else if (claims < MAX_RECOVERED_PER_START && isClaimable(record, now)) {
           claims += 1
-          claimRecord(database, record.pageId, (claimed) => sendRecovered(database, claimed))
+          claimRecord(database, record.pageId, (claimed) => {
+            readQueuedPayloads(database, claimed.pageId, (payloads) => {
+              sending = sending.then(() => sendRecovered(database, claimed, payloads))
+            })
+          })
         }
       }
     })
@@ -193,26 +270,57 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
     }
   }
 
-  function sendRecovered(database: IDBDatabase, record: UnsentRecord) {
-    const data = record.messages.join('\n')
+  /**
+   * Sends a dead page's events in requests of up to RECOVERED_REQUEST_MAX_BYTES, oldest first: its
+   * queued payloads, then its batch. A queued payload is removed once the intake has it; the first
+   * request that fails stops the rest, left for a later page once the claim expires.
+   */
+  function sendRecovered(database: IDBDatabase, record: UnsentRecord, payloads: QueuedPayloadRecord[]) {
+    const parts: RecoveryPart[] = payloads.map((payload) => ({ messages: payload.messages, queuedId: payload.id }))
+    parts.push({ messages: record.messages })
+    const requests = groupParts(
+      parts.filter((part) => part.messages.length > 0),
+      RECOVERED_REQUEST_MAX_BYTES
+    )
+
+    function sendFrom(index: number): Promise<void> {
+      if (index >= requests.length) {
+        deletePage(database, record.pageId)
+        return Promise.resolve()
+      }
+      return postRecovered(requests[index].messages).then(
+        monitor((status: number) => {
+          if (status === 429) {
+            // Metered, not failed: this attempt does not count.
+            releaseClaim(database, record)
+            return
+          }
+          if (!isDelivered(status)) {
+            if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
+              deletePage(database, record.pageId)
+            }
+            return
+          }
+          for (const id of requests[index].queuedIds) {
+            deleteQueuedPayload(database, record.pageId, id)
+          }
+          return sendFrom(index + 1)
+        })
+      )
+    }
+    return sendFrom(0)
+  }
+
+  function postRecovered(messages: string[]): Promise<number> {
+    const data = messages.join('\n')
     const url = configuration.rumEndpointBuilder.build('fetch', {
       data,
       bytesCount: computeBytesCount(data),
       recovered: true,
     })
-    fetch(url, { method: 'POST', body: data, mode: 'cors' }).then(
-      monitor((response: Response) => {
-        // A rejected copy is not sent again; a failed one is, by a later page once the claim
-        // expires, up to MAX_SEND_ATTEMPTS.
-        if (response.ok || isRejected(response.status) || (record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
-          deleteRecord(database, record.pageId)
-        }
-      }),
-      monitor(() => {
-        if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
-          deleteRecord(database, record.pageId)
-        }
-      })
+    return fetch(url, { method: 'POST', body: data, mode: 'cors' }).then(
+      (response) => response.status,
+      () => 0
     )
   }
 
@@ -227,6 +335,11 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
     },
   }
+}
+
+interface RecoveryPart {
+  messages: string[]
+  queuedId?: number
 }
 
 /** The newest messages that fit in maxBytes (UTF-8), oldest first. */
@@ -244,17 +357,44 @@ export function keepNewest(messages: string[], maxBytes: number) {
   return messages.slice(start)
 }
 
-function isRejected(status: number) {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429
+/** Groups parts into requests of up to maxBytes, in order. A part is never split: a bigger one goes alone. */
+export function groupParts(parts: RecoveryPart[], maxBytes: number) {
+  const requests: Array<{ messages: string[]; queuedIds: number[]; bytes: number }> = []
+  for (const part of parts) {
+    const bytes = sumBytes(part.messages) + part.messages.length
+    let current = requests[requests.length - 1]
+    if (!current || current.bytes + bytes > maxBytes) {
+      current = { messages: [], queuedIds: [], bytes: 0 }
+      requests.push(current)
+    }
+    current.messages.push(...part.messages)
+    current.bytes += bytes
+    if (part.queuedId !== undefined) {
+      current.queuedIds.push(part.queuedId)
+    }
+  }
+  return requests
+}
+
+function sumBytes(messages: string[]) {
+  let total = 0
+  for (const message of messages) {
+    total += computeBytesCount(message)
+  }
+  return total
+}
+
+/** Received, or rejected for good (4xx other than 408 and 429): either way not sent again. */
+function isDelivered(status: number) {
+  return (status >= 200 && status < 300) || (status >= 400 && status < 500 && status !== 408 && status !== 429)
+}
+
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
 function isRecord(record: UnsentRecord) {
-  return (
-    typeof record.pageId === 'string' &&
-    typeof record.updatedAt === 'number' &&
-    Array.isArray(record.messages) &&
-    record.messages.every((message) => typeof message === 'string')
-  )
+  return typeof record.pageId === 'string' && typeof record.updatedAt === 'number' && isStrings(record.messages)
 }
 
 function getIndexedDB(): IDBFactory | undefined {
@@ -268,15 +408,25 @@ function getIndexedDB(): IDBFactory | undefined {
 
 function openDatabase(indexedDB: IDBFactory, callback: (db: IDBDatabase) => void) {
   try {
-    const request = indexedDB.open(UNSENT_EVENTS_DB, 1)
+    const request = indexedDB.open(UNSENT_EVENTS_DB, DB_VERSION)
     request.onupgradeneeded = monitor(() => {
-      request.result.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
+      const db = request.result
+      if (!db.objectStoreNames.contains(UNSENT_EVENTS_STORE)) {
+        db.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
+      }
+      if (!db.objectStoreNames.contains(QUEUED_PAYLOADS_STORE)) {
+        db.createObjectStore(QUEUED_PAYLOADS_STORE, { keyPath: ['pageId', 'id'] })
+      }
     })
     request.onsuccess = monitor(() => callback(request.result))
     request.onerror = noop
   } catch {
     // IndexedDB unusable (private mode in some browsers): nothing is mirrored
   }
+}
+
+function pageRange(pageId: string) {
+  return IDBKeyRange.bound([pageId, -Infinity], [pageId, Infinity])
 }
 
 function readAllRecords(db: IDBDatabase, callback: (records: UnsentRecord[]) => void) {
@@ -288,9 +438,24 @@ function readAllRecords(db: IDBDatabase, callback: (records: UnsentRecord[]) => 
   }
 }
 
+function readQueuedPayloads(db: IDBDatabase, pageId: string, callback: (payloads: QueuedPayloadRecord[]) => void) {
+  try {
+    const request = db
+      .transaction(QUEUED_PAYLOADS_STORE, 'readonly')
+      .objectStore(QUEUED_PAYLOADS_STORE)
+      .getAll(pageRange(pageId))
+    request.onsuccess = monitor(() =>
+      callback((request.result as QueuedPayloadRecord[]).filter((payload) => isStrings(payload.messages)))
+    )
+    request.onerror = monitor(() => callback([]))
+  } catch {
+    callback([])
+  }
+}
+
 /**
- * Writes this page's copy, keeping a claim another page holds on it: that page took this one for
- * dead and is sending the copy, and a later page must not send it a third time.
+ * Writes this page's record, keeping a claim another page holds on it: that page took this one for
+ * dead and is sending its events, and a later page must not send them a third time.
  */
 function writeOwnRecord(db: IDBDatabase, record: UnsentRecord) {
   try {
@@ -305,7 +470,53 @@ function writeOwnRecord(db: IDBDatabase, record: UnsentRecord) {
       )
     })
   } catch {
-    // quota exceeded or database closed: the copy is skipped, sending is unaffected
+    // quota exceeded or database closed: the record is skipped, sending is unaffected
+  }
+}
+
+/** Gives a claim back without counting the attempt, as when recovery was only metered. */
+function releaseClaim(db: IDBDatabase, record: UnsentRecord) {
+  try {
+    db.transaction(UNSENT_EVENTS_STORE, 'readwrite')
+      .objectStore(UNSENT_EVENTS_STORE)
+      .put({ ...record, claimedBy: undefined, claimedAt: undefined, attempts: Math.max(0, (record.attempts || 1) - 1) })
+  } catch {
+    // the claim expires on its own
+  }
+}
+
+function putQueuedPayload(db: IDBDatabase, payload: QueuedPayloadRecord) {
+  try {
+    db.transaction(QUEUED_PAYLOADS_STORE, 'readwrite').objectStore(QUEUED_PAYLOADS_STORE).put(payload)
+  } catch {
+    // quota exceeded or database closed: the payload stays only in the retry queue
+  }
+}
+
+function deleteQueuedPayload(db: IDBDatabase, pageId: string, id: number) {
+  try {
+    db.transaction(QUEUED_PAYLOADS_STORE, 'readwrite').objectStore(QUEUED_PAYLOADS_STORE).delete([pageId, id])
+  } catch {
+    // removed with its page
+  }
+}
+
+function deleteRecord(db: IDBDatabase, pageId: string) {
+  try {
+    db.transaction(UNSENT_EVENTS_STORE, 'readwrite').objectStore(UNSENT_EVENTS_STORE).delete(pageId)
+  } catch {
+    // the record is left to expire
+  }
+}
+
+/** A page's record and its queued payloads. */
+function deletePage(db: IDBDatabase, pageId: string) {
+  try {
+    const transaction = db.transaction([UNSENT_EVENTS_STORE, QUEUED_PAYLOADS_STORE], 'readwrite')
+    transaction.objectStore(UNSENT_EVENTS_STORE).delete(pageId)
+    transaction.objectStore(QUEUED_PAYLOADS_STORE).delete(pageRange(pageId))
+  } catch {
+    // left to expire
   }
 }
 
@@ -313,16 +524,8 @@ function deleteApplicationRecords(db: IDBDatabase, applicationId: string) {
   readAllRecords(db, (records) => {
     for (const record of records) {
       if (record.applicationId === applicationId) {
-        deleteRecord(db, record.pageId)
+        deletePage(db, record.pageId)
       }
     }
   })
-}
-
-function deleteRecord(db: IDBDatabase, id: string) {
-  try {
-    db.transaction(UNSENT_EVENTS_STORE, 'readwrite').objectStore(UNSENT_EVENTS_STORE).delete(id)
-  } catch {
-    // the copy is left to expire
-  }
 }

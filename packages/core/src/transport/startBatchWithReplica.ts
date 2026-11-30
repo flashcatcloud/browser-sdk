@@ -5,6 +5,7 @@ import type { PageMayExitEvent } from '../browser/pageMayExitObservable'
 import type { RawError } from '../domain/error/error.types'
 import type { Encoder } from '../tools/encoder'
 import { createBatch } from './batch'
+import type { PendingMessages } from './batch'
 import { createHttpRequest } from './httpRequest'
 import type { FlushReason } from './flushController'
 import { createFlushController } from './flushController'
@@ -16,7 +17,7 @@ export interface BatchConfiguration {
 
 interface PrimaryBatchConfiguration extends BatchConfiguration {
   /** FLASHCAT FORK - see createBatch; the replica is not mirrored. */
-  onPendingChange?: (pendingMessages: string[]) => void
+  onPendingChange?: (pending: PendingMessages) => void
 }
 
 interface ReplicaBatchConfiguration<T> extends BatchConfiguration {

@@ -8,6 +8,18 @@ import { computeBytesCount } from '../tools/utils/byteUtils'
 import type { HttpRequest, Payload } from './httpRequest'
 import type { FlushController, FlushEvent } from './flushController'
 
+/** FLASHCAT FORK - see createBatch's onPendingChange. */
+export interface PendingMessages {
+  unsent: string[]
+  queued: Array<{ id: number; messages: string[] }>
+}
+
+interface InFlightPayload {
+  id: number
+  messages: string[]
+  queued: boolean
+}
+
 export interface Batch {
   flushController: FlushController
   add: (message: Context) => void
@@ -28,20 +40,26 @@ export function createBatch({
   messageBytesLimit: number
   /**
    * FLASHCAT FORK - called with the serialized messages the intake has not received yet, each time
-   * they change: the ones in the batch, and the ones handed to the request until it settles (they
-   * may wait in its retry queue). Messages sent on page exit count as received: a beacon reports
-   * nothing back. The encoder may hold messages compressed in a worker, out of reach, so the batch
-   * keeps the plain ones for this.
+   * they change. `unsent` are the ones in the batch and the ones handed to the request; a payload
+   * the request holds in its retry queue moves to `queued`, where it stays, unchanged, until the
+   * request settles. Messages sent on page exit count as received: a beacon reports nothing back.
+   * The encoder may hold messages compressed in a worker, out of reach, so the batch keeps the
+   * plain ones for this.
    */
-  onPendingChange?: (pendingMessages: string[]) => void
+  onPendingChange?: (pending: PendingMessages) => void
 }): Batch {
   let upsertBuffer: { [key: string]: string } = {}
   let pendingAdded: string[] = []
-  let inFlight: string[][] = []
+  let inFlight: InFlightPayload[] = []
+  let nextPayloadId = 0
 
   function notifyPendingChange() {
     if (onPendingChange) {
-      onPendingChange(([] as string[]).concat(...inFlight, pendingAdded, objectValues(upsertBuffer)))
+      const sending = inFlight.filter((payload) => !payload.queued).map((payload) => payload.messages)
+      onPendingChange({
+        unsent: ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
+        queued: inFlight.filter((payload) => payload.queued).map(({ id, messages }) => ({ id, messages })),
+      })
     }
   }
 
@@ -50,12 +68,19 @@ export function createBatch({
     if (!onPendingChange || !messages.length) {
       return (payload) => payload
     }
-    inFlight.push(messages)
+    const held: InFlightPayload = { id: nextPayloadId++, messages, queued: false }
+    inFlight.push(held)
     return (payload) => ({
       ...payload,
       onSettled: () => {
-        inFlight = inFlight.filter((entry) => entry !== messages)
+        inFlight = inFlight.filter((entry) => entry !== held)
         notifyPendingChange()
+      },
+      onQueued: () => {
+        if (!held.queued) {
+          held.queued = true
+          notifyPendingChange()
+        }
       },
     })
   }

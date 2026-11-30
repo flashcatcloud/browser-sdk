@@ -71,6 +71,21 @@ describe('sendWithRetryStrategy', () => {
       sendMock.respondWith(1, { status: 200 })
       expect(onSettled).toHaveBeenCalledTimes(1)
     })
+
+    it('tells a payload when the retry queue holds it', () => {
+      const onQueued = jasmine.createSpy('onQueued')
+      sendWithRetryStrategy(
+        { data: 'a', bytesCount: 1, onQueued },
+        state,
+        sendMock.sendStrategy,
+        ENDPOINT_TYPE,
+        reportErrorSpy
+      )
+      expect(onQueued).not.toHaveBeenCalled()
+
+      sendMock.respondWith(0, { status: 500 })
+      expect(onQueued).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('nominal cases:', () => {

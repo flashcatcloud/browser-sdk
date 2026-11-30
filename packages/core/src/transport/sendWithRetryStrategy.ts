@@ -49,13 +49,20 @@ export function sendWithRetryStrategy(
     send(payload, state, sendStrategy, {
       onSuccess: () => retryQueuedPayloads(RetryReason.AFTER_SUCCESS, state, sendStrategy, trackType, reportError),
       onFailure: () => {
-        state.queuedPayloads.enqueue(payload)
+        enqueue(state, payload)
         scheduleRetry(state, sendStrategy, trackType, reportError)
       },
     })
   } else {
-    state.queuedPayloads.enqueue(payload)
+    enqueue(state, payload)
   }
+}
+
+function enqueue(state: RetryState, payload: Payload) {
+  if (payload.onQueued) {
+    payload.onQueued()
+  }
+  state.queuedPayloads.enqueue(payload)
 }
 
 function scheduleRetry(

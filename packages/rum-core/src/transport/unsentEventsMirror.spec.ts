@@ -2,8 +2,12 @@ import { registerCleanupTask } from '@flashcatcloud/browser-core/test'
 import { TrackingConsent, createTrackingConsentState } from '@flashcatcloud/browser-core'
 import type { Payload, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
-import type { UnsentRecord } from './unsentEventsMirror'
+import type { QueuedPayloadRecord, UnsentRecord } from './unsentEventsMirror'
 import {
+  DB_VERSION,
+  QUEUED_PAYLOADS_STORE,
+  RECOVERED_REQUEST_MAX_BYTES,
+  groupParts,
   MAX_RECOVERED_PER_START,
   MAX_SEND_ATTEMPTS,
   MIRROR_MAX_BYTES,
@@ -32,9 +36,31 @@ describe('startUnsentEventsMirror', () => {
   }
 
   function openDb() {
-    const request = indexedDB.open(UNSENT_EVENTS_DB, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
+    const request = indexedDB.open(UNSENT_EVENTS_DB, DB_VERSION)
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
+      request.result.createObjectStore(QUEUED_PAYLOADS_STORE, { keyPath: ['pageId', 'id'] })
+    }
     return idb(request)
+  }
+
+  async function putQueued(...payloads: QueuedPayloadRecord[]) {
+    const db = await openDb()
+    const transaction = db.transaction(QUEUED_PAYLOADS_STORE, 'readwrite')
+    payloads.forEach((payload) => transaction.objectStore(QUEUED_PAYLOADS_STORE).put(payload))
+    await new Promise((resolve) => (transaction.oncomplete = resolve))
+    db.close()
+  }
+
+  async function readQueued() {
+    const db = await openDb()
+    const payloads = await idb(db.transaction(QUEUED_PAYLOADS_STORE).objectStore(QUEUED_PAYLOADS_STORE).getAll())
+    db.close()
+    return payloads as QueuedPayloadRecord[]
+  }
+
+  function sentBodies() {
+    return fetchSpy.calls.allArgs().map((args) => (args as [string, RequestInit])[1].body as string)
   }
 
   async function putRecords(...records: UnsentRecord[]) {
@@ -89,7 +115,7 @@ describe('startUnsentEventsMirror', () => {
 
   it('keeps a copy of the unsent messages', async () => {
     const before = Date.now()
-    start().onPendingChange(['a', 'b'])
+    start().onPendingChange({ unsent: ['a', 'b'], queued: [] })
 
     await waitFor(async () => (await readRecords()).length === 1)
     const [record] = await readRecords()
@@ -98,25 +124,102 @@ describe('startUnsentEventsMirror', () => {
     expect(record.updatedAt).toBeGreaterThanOrEqual(before)
   })
 
-  it('writes no copy of a message too big to keep', async () => {
+  it('keeps no part of a message too big to keep', async () => {
     const mirror = start()
-    mirror.onPendingChange(['a'])
+    mirror.onPendingChange({ unsent: ['a'], queued: [] })
     await waitFor(async () => (await readRecords()).length === 1)
 
-    mirror.onPendingChange(['a', 'x'.repeat(MIRROR_MAX_BYTES + 1)])
+    mirror.onPendingChange({ unsent: ['a', 'x'.repeat(MIRROR_MAX_BYTES + 1)], queued: [] })
 
-    await waitFor(async () => (await readRecords()).length === 0, 3000)
+    await waitFor(async () => (await readRecords())[0].messages.length === 0, 3000)
+  })
+
+  it('writes a queued payload once, and removes it when the intake has it', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['b'], queued: [{ id: 1, messages: ['q1'] }] })
+    await waitFor(async () => (await readQueued()).length === 1)
+    expect((await readQueued())[0].messages).toEqual(['q1'])
+
+    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [{ id: 1, messages: ['q1'] }] })
+    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [] })
+
+    await waitFor(async () => (await readQueued()).length === 0)
+    expect((await readRecords()).length).toBe(1)
+  })
+
+  it('keeps its record as a heartbeat while it holds only queued payloads', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: [], queued: [{ id: 1, messages: ['q1'] }] })
+
+    await waitFor(async () => (await readRecords()).length === 1)
+    expect((await readRecords())[0].messages).toEqual([])
+  })
+
+  it("sends a dead page's queued payloads before its batch, then removes them", async () => {
+    await putRecords(orphan())
+    await putQueued({ pageId: 'dead-page', id: 2, messages: ['q2'] }, { pageId: 'dead-page', id: 1, messages: ['q1'] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0 && (await readQueued()).length === 0)
+    expect(sentBodies()).toEqual(['q1\nq2\n{"type":"action"}\n{"type":"view"}'])
+  })
+
+  it('splits a big recovery into requests, and stops at the first one that fails', async () => {
+    const big = 'x'.repeat(RECOVERED_REQUEST_MAX_BYTES / 2)
+    await putRecords(orphan())
+    await putQueued(
+      { pageId: 'dead-page', id: 1, messages: [big] },
+      { pageId: 'dead-page', id: 2, messages: [big] },
+      { pageId: 'dead-page', id: 3, messages: [big] }
+    )
+    fetchSpy.and.returnValues(
+      Promise.resolve(new Response(null, { status: 202 })),
+      Promise.resolve(new Response(null, { status: 503 }))
+    )
+
+    start()
+
+    await waitFor(() => fetchSpy.calls.count() === 2)
+    await waitFor(async () => (await readQueued()).length === 2)
+    expect((await readQueued()).map((payload) => payload.id)).toEqual([2, 3])
+    expect((await readRecords()).length).toBe(1)
+  })
+
+  it('does not count a metered recovery as an attempt', async () => {
+    fetchSpy.and.callFake(() => Promise.resolve(new Response(null, { status: 429 })))
+    await putRecords(orphan({ attempts: MAX_SEND_ATTEMPTS - 1 }))
+
+    start()
+
+    await waitFor(() => fetchSpy.calls.count() === 1)
+    await waitFor(async () => (await readRecords())[0].claimedAt === undefined)
+    expect((await readRecords())[0].attempts).toBe(MAX_SEND_ATTEMPTS - 1)
+  })
+
+  it('upgrades a database an earlier version created', async () => {
+    const request = indexedDB.open(UNSENT_EVENTS_DB, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(UNSENT_EVENTS_STORE, { keyPath: 'pageId' })
+    const old = await idb(request)
+    const transaction = old.transaction(UNSENT_EVENTS_STORE, 'readwrite')
+    transaction.objectStore(UNSENT_EVENTS_STORE).put(orphan())
+    await new Promise((resolve) => (transaction.oncomplete = resolve))
+    old.close()
+
+    start()
+
+    await waitFor(() => fetchSpy.calls.count() === 1)
   })
 
   it('keeps the claim another page holds on its copy', async () => {
     const mirror = start()
-    mirror.onPendingChange(['a'])
+    mirror.onPendingChange({ unsent: ['a'], queued: [] })
     await waitFor(async () => (await readRecords()).length === 1)
     const [own] = await readRecords()
     const claimedAt = Date.now()
     await putRecords({ ...own, claimedBy: 'other-page', claimedAt })
 
-    mirror.onPendingChange(['a', 'b'])
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [] })
 
     await waitFor(async () => (await readRecords())[0].messages.length === 2, 3000)
     const [record] = await readRecords()
@@ -126,10 +229,10 @@ describe('startUnsentEventsMirror', () => {
 
   it('removes the copy once the messages are handed to the request', async () => {
     const mirror = start()
-    mirror.onPendingChange(['a'])
+    mirror.onPendingChange({ unsent: ['a'], queued: [] })
     await waitFor(async () => (await readRecords()).length === 1)
 
-    mirror.onPendingChange([])
+    mirror.onPendingChange({ unsent: [], queued: [] })
 
     await waitFor(async () => (await readRecords()).length === 0)
   })
@@ -220,14 +323,14 @@ describe('startUnsentEventsMirror', () => {
     )
     const consent = createTrackingConsentState(TrackingConsent.GRANTED)
     const mirror = start(consent)
-    mirror.onPendingChange(['a'])
+    mirror.onPendingChange({ unsent: ['a'], queued: [] })
     await waitFor(async () => (await readRecords()).length === 3)
 
     consent.update(TrackingConsent.NOT_GRANTED)
 
     await waitFor(async () => (await readRecords()).length === 1)
     expect((await readRecords())[0].pageId).toBe('other-app')
-    mirror.onPendingChange(['a', 'b'])
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [] })
     await new Promise((resolve) => window.setTimeout(resolve, 1500))
     expect((await readRecords()).length).toBe(1)
   })
@@ -239,6 +342,29 @@ describe('startUnsentEventsMirror', () => {
 
     await waitFor(async () => (await readRecords()).length === 0)
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('groupParts', () => {
+  it('fills requests in order, never splitting a part', () => {
+    expect(
+      groupParts(
+        [
+          { messages: ['aaa'], queuedId: 1 },
+          { messages: ['bbb'], queuedId: 2 },
+          { messages: ['ccccccccc'] },
+          { messages: ['d'] },
+        ],
+        8
+      ).map((request) => [request.messages, request.queuedIds])
+    ).toEqual([
+      [
+        ['aaa', 'bbb'],
+        [1, 2],
+      ],
+      [['ccccccccc'], []],
+      [['d'], []],
+    ])
   })
 })
 

@@ -36,6 +36,11 @@ export interface Payload {
    * events are no longer at risk if the page dies (see createBatch's onPendingChange).
    */
   onSettled?: () => void
+  /**
+   * FLASHCAT FORK - called when the payload is held in the retry queue (a send failed, or the
+   * transport is down), where only this page's memory keeps it.
+   */
+  onQueued?: () => void
 }
 
 export interface RetryInfo {
