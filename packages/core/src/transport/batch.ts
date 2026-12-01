@@ -22,6 +22,8 @@ interface InFlightPayload {
   handedOver: boolean
   /** Sent on exit while the intake was failing: kept until the retry queue drains. */
   exitCopy: boolean
+  /** Last sent as a keepalive fetch, which outlives the page. */
+  keepAlive: boolean
 }
 
 export interface Batch {
@@ -76,7 +78,14 @@ export function createBatch({
     if (!onPendingChange || !messages.length) {
       return (payload) => payload
     }
-    const held: InFlightPayload = { id: nextPayloadId++, messages, queued: false, handedOver: false, exitCopy: false }
+    const held: InFlightPayload = {
+      id: nextPayloadId++,
+      messages,
+      queued: false,
+      handedOver: false,
+      exitCopy: false,
+      keepAlive: false,
+    }
     inFlight.push(held)
     return (payload) => {
       held.handedOver = true
@@ -95,6 +104,9 @@ export function createBatch({
             held.queued = true
             notifyPendingChange()
           }
+        },
+        onKeepAliveSent: () => {
+          held.keepAlive = true
         },
       }
     }
@@ -198,11 +210,24 @@ export function createBatch({
         flushedMessages
       )
       inFlight = inFlight.filter((payload) => payload.handedOver)
+      // A keepalive fetch in flight goes on after the page unloads, as a beacon does: counted as
+      // received too, unless the intake is failing. A plain fetch (too big for keepalive) is
+      // cancelled with the page and stays.
+      if (!intakeFailing()) {
+        inFlight = inFlight.filter((payload) => payload.queued || !payload.keepAlive)
+      }
       // Sent on exit counts as received, unless the retry queue holds payloads: the intake is failing
       // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
       // this one dies; the intake drops them if the beacon did get through.
       if (exitMessages.length && intakeFailing()) {
-        inFlight.push({ id: nextPayloadId++, messages: exitMessages, queued: true, handedOver: true, exitCopy: true })
+        inFlight.push({
+          id: nextPayloadId++,
+          messages: exitMessages,
+          queued: true,
+          handedOver: true,
+          exitCopy: true,
+          keepAlive: false,
+        })
       }
     }
     notifyPendingChange()

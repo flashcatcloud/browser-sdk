@@ -354,6 +354,42 @@ describe('batch', () => {
       expect(last()).toEqual({ unsent: [], queued: [] })
     })
 
+    it('counts a keepalive fetch in flight on page exit as received', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onKeepAliveSent!()
+      expect(last().unsent).toEqual(['{"message":"hello"}'])
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last()).toEqual({ unsent: [], queued: [] })
+    })
+
+    it('keeps a plain fetch in flight on page exit', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [] })
+    })
+
+    it('keeps a keepalive fetch in flight on page exit while the intake is failing', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onQueued!()
+      batch.add({ message: 'second' })
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onKeepAliveSent!()
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last().unsent).toEqual(['{"message":"second"}'])
+    })
+
     it('counts messages sent on page exit as received', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush('before_unload')

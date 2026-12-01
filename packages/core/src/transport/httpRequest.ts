@@ -41,6 +41,11 @@ export interface Payload {
    * transport is down), where only this page's memory keeps it.
    */
   onQueued?: () => void
+  /**
+   * FLASHCAT FORK - called when the payload goes out as a keepalive fetch, which the browser keeps
+   * sending after the page unloads.
+   */
+  onKeepAliveSent?: () => void
 }
 
 export interface RetryInfo {
@@ -108,6 +113,9 @@ export function fetchKeepAliveStrategy(
 
   if (canUseKeepAlive) {
     const fetchUrl = endpointBuilder.build('fetch-keepalive', payload)
+    if (payload.onKeepAliveSent) {
+      payload.onKeepAliveSent()
+    }
 
     fetch(fetchUrl, { method: 'POST', body: payload.data, keepalive: true, mode: 'cors' })
       .then(monitor((response: Response) => onResponse?.({ status: response.status, type: response.type })))
