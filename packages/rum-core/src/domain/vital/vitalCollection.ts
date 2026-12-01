@@ -12,6 +12,17 @@ export interface DurationVitalOptions {
   description?: string
 }
 
+export interface FeatureOperationOptions {
+  /**
+   * Key distinguishing several operations of the same name running in parallel
+   */
+  operationKey?: string
+  context?: Context
+  description?: string
+}
+
+export type FailureReason = 'error' | 'abandoned' | 'other'
+
 export interface DurationVitalReference {
   __dd_vital_reference: true
 }
@@ -30,6 +41,18 @@ export interface DurationVital {
   duration: Duration
   description?: string
   context?: Context
+}
+
+export interface OperationStepVital {
+  name: string
+  type: VitalType.OPERATION_STEP
+  startClocks: ClocksState
+  stepType: 'start' | 'end'
+  operationKey?: string
+  failureReason?: FailureReason
+  description?: string
+  context?: Context
+  handlingStack?: string
 }
 
 export interface CustomVitalsState {
@@ -58,8 +81,32 @@ export function startVitalCollection(
     }
   }
 
+  function addOperationStepVital(
+    name: string,
+    stepType: 'start' | 'end',
+    options: FeatureOperationOptions & { handlingStack?: string } = {},
+    failureReason?: FailureReason
+  ) {
+    const { operationKey, context, description, handlingStack } = options
+    lifeCycle.notify(
+      LifeCycleEventType.RAW_RUM_EVENT_COLLECTED,
+      processOperationStepVital({
+        name,
+        type: VitalType.OPERATION_STEP,
+        startClocks: clocksNow(),
+        stepType,
+        operationKey,
+        failureReason,
+        description,
+        context,
+        handlingStack,
+      })
+    )
+  }
+
   return {
     addDurationVital,
+    addOperationStepVital,
     startDurationVital: (name: string, options: DurationVitalOptions = {}) =>
       startDurationVital(customVitalsState, name, options),
     stopDurationVital: (nameOrRef: string | DurationVitalReference, options: DurationVitalOptions = {}) => {
@@ -155,5 +202,26 @@ function processVital(vital: DurationVital, valueComputedBySdk: boolean): RawRum
     duration: vital.duration,
     customerContext: vital.context,
     domainContext: {},
+  }
+}
+
+function processOperationStepVital(vital: OperationStepVital): RawRumEventCollectedData<RawRumVitalEvent> {
+  return {
+    rawRumEvent: {
+      date: vital.startClocks.timeStamp,
+      vital: {
+        id: generateUUID(),
+        type: vital.type,
+        name: vital.name,
+        description: vital.description,
+        step_type: vital.stepType,
+        operation_key: vital.operationKey,
+        failure_reason: vital.failureReason,
+      },
+      type: RumEventType.VITAL,
+    },
+    startTime: vital.startClocks.relative,
+    customerContext: vital.context,
+    domainContext: vital.handlingStack ? { handlingStack: vital.handlingStack } : {},
   }
 }

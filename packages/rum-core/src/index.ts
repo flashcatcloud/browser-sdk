@@ -1,6 +1,7 @@
 export type { RumPublicApi, RecorderApi, ProfilerApi, StartRecordingOptions, Strategy } from './boot/rumPublicApi'
 export { makeRumPublicApi } from './boot/rumPublicApi'
 export type { StartRum } from './boot/startRum'
+export type { FeatureOperationOptions, FailureReason } from './domain/vital/vitalCollection'
 export type {
   RumEvent,
   RumActionEvent,
