@@ -1,7 +1,7 @@
 import { DOCS_TROUBLESHOOTING, MORE_DETAILS, display } from '../tools/display'
 import type { Context } from '../tools/serialisation/context'
 import { objectValues } from '../tools/utils/polyfills'
-import { isPageExitReason } from '../browser/pageMayExitObservable'
+import { PageExitReason, isPageExitReason } from '../browser/pageMayExitObservable'
 import { jsonStringify } from '../tools/serialisation/jsonStringify'
 import type { Encoder, EncoderResult } from '../tools/encoder'
 import { computeBytesCount } from '../tools/utils/byteUtils'
@@ -12,6 +12,12 @@ import type { FlushController, FlushEvent } from './flushController'
 export interface PendingMessages {
   unsent: string[]
   queued: Array<{ id: number; messages: string[] }>
+  /**
+   * The page is leaving: an exit flush other than visibility_hidden happened, and no regular flush
+   * since. Messages added meanwhile go out with the next exit send, and the page is frozen or gone
+   * right after it, so a copy of them could be left behind with no chance to remove it.
+   */
+  leaving: boolean
 }
 
 interface InFlightPayload {
@@ -58,6 +64,7 @@ export function createBatch({
   let pendingAdded: string[] = []
   let inFlight: InFlightPayload[] = []
   let nextPayloadId = 0
+  let leaving = false
 
   function intakeFailing() {
     return inFlight.some((payload) => payload.queued && !payload.exitCopy)
@@ -67,8 +74,13 @@ export function createBatch({
     if (onPendingChange) {
       const sending = inFlight.filter((payload) => !payload.queued).map((payload) => payload.messages)
       onPendingChange({
-        unsent: ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
+        // While leaving, messages added go out with the next exit send, so only payloads in flight
+        // are at risk.
+        unsent: leaving
+          ? ([] as string[]).concat(...sending)
+          : ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
         queued: inFlight.filter((payload) => payload.queued).map(({ id, messages }) => ({ id, messages })),
+        leaving,
       })
     }
   }
@@ -168,6 +180,11 @@ export function createBatch({
 
     const pageMightExit = isPageExitReason(event.reason)
     const send = pageMightExit ? request.sendOnExit : request.send
+    // A hidden page may run on for long; leaving starts with beforeunload, pagehide or freeze, and
+    // ends with the next regular flush (a cancelled unload, a page restored from the bfcache).
+    if (event.reason !== PageExitReason.HIDDEN) {
+      leaving = pageMightExit
+    }
 
     if (
       pageMightExit &&

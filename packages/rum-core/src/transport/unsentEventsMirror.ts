@@ -103,6 +103,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
   let queued: QueuedEntry[] = []
   let lastWriteAt = 0
   let writeTimeoutId: TimeoutId | undefined
+  let recordWrittenWhileLeaving = false
   let stopped = false
   // Recovery requests go one at a time, so a page start never bursts them.
   let sending: Promise<unknown> = Promise.resolve()
@@ -176,6 +177,16 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       return
     }
+    if (pending.leaving) {
+      // What is left (queued payloads, a plain fetch in flight) is kept, and the page may be frozen
+      // before a timer runs: the record is written once, at once.
+      if (!recordWrittenWhileLeaving) {
+        recordWrittenWhileLeaving = true
+        writeNow()
+      }
+      return
+    }
+    recordWrittenWhileLeaving = false
     scheduleWrite()
   }
 
@@ -205,18 +216,22 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
     }
     writeTimeoutId = setTimeout(() => {
       writeTimeoutId = undefined
-      if (!db || !holdsAnything()) {
-        return
-      }
-      lastWriteAt = dateNow()
-      writeOwnRecord(db, {
-        pageId,
-        applicationId,
-        messages: keepNewest(unsent, MIRROR_MAX_BYTES),
-        updatedAt: lastWriteAt,
-      })
+      writeNow()
       scheduleWrite(HEARTBEAT_INTERVAL)
     }, delay)
+  }
+
+  function writeNow() {
+    if (!db || !holdsAnything()) {
+      return
+    }
+    lastWriteAt = dateNow()
+    writeOwnRecord(db, {
+      pageId,
+      applicationId,
+      messages: keepNewest(unsent, MIRROR_MAX_BYTES),
+      updatedAt: lastWriteAt,
+    })
   }
 
   function recoverOrphans(database: IDBDatabase) {

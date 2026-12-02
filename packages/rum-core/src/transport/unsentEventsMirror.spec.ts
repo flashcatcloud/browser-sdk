@@ -117,7 +117,7 @@ describe('startUnsentEventsMirror', () => {
 
   it('keeps a copy of the unsent messages', async () => {
     const before = Date.now()
-    start().onPendingChange({ unsent: ['a', 'b'], queued: [] })
+    start().onPendingChange({ unsent: ['a', 'b'], queued: [], leaving: false })
 
     await waitFor(async () => (await readRecords()).length === 1)
     const [record] = await readRecords()
@@ -128,30 +128,49 @@ describe('startUnsentEventsMirror', () => {
 
   it('keeps no part of a message too big to keep', async () => {
     const mirror = start()
-    mirror.onPendingChange({ unsent: ['a'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
     await waitFor(async () => (await readRecords()).length === 1)
 
-    mirror.onPendingChange({ unsent: ['a', 'x'.repeat(MIRROR_MAX_BYTES + 1)], queued: [] })
+    mirror.onPendingChange({ unsent: ['a', 'x'.repeat(MIRROR_MAX_BYTES + 1)], queued: [], leaving: false })
 
     await waitFor(async () => (await readRecords())[0].messages.length === 0, 3000)
   })
 
   it('writes a queued payload once, and removes it when the intake has it', async () => {
     const mirror = start()
-    mirror.onPendingChange({ unsent: ['b'], queued: [{ id: 1, messages: ['q1'] }] })
+    mirror.onPendingChange({ unsent: ['b'], queued: [{ id: 1, messages: ['q1'] }], leaving: false })
     await waitFor(async () => (await readQueued()).length === 1)
     expect((await readQueued())[0].messages).toEqual(['q1'])
 
-    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [{ id: 1, messages: ['q1'] }] })
-    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [] })
+    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [{ id: 1, messages: ['q1'] }], leaving: false })
+    mirror.onPendingChange({ unsent: ['b', 'c'], queued: [], leaving: false })
 
     await waitFor(async () => (await readQueued()).length === 0)
     expect((await readRecords()).length).toBe(1)
   })
 
+  it('removes its record when leaving with nothing at risk', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+
+    mirror.onPendingChange({ unsent: [], queued: [], leaving: true })
+
+    await waitFor(async () => (await readRecords()).length === 0)
+  })
+
+  it('writes its record at once when leaving with payloads still at risk', async () => {
+    const mirror = start()
+    await waitFor(async () => {
+      mirror.onPendingChange({ unsent: ['in-flight'], queued: [{ id: 1, messages: ['q1'] }], leaving: true })
+      return (await readRecords()).length === 1
+    }, 1000)
+    expect((await readRecords())[0].messages).toEqual(['in-flight'])
+  })
+
   it('keeps its record as a heartbeat while it holds only queued payloads', async () => {
     const mirror = start()
-    mirror.onPendingChange({ unsent: [], queued: [{ id: 1, messages: ['q1'] }] })
+    mirror.onPendingChange({ unsent: [], queued: [{ id: 1, messages: ['q1'] }], leaving: false })
 
     await waitFor(async () => (await readRecords()).length === 1)
     expect((await readRecords())[0].messages).toEqual([])
@@ -246,13 +265,13 @@ describe('startUnsentEventsMirror', () => {
 
   it('keeps the claim another page holds on its copy', async () => {
     const mirror = start()
-    mirror.onPendingChange({ unsent: ['a'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
     await waitFor(async () => (await readRecords()).length === 1)
     const [own] = await readRecords()
     const claimedAt = Date.now()
     await putRecords({ ...own, claimedBy: 'other-page', claimedAt })
 
-    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [], leaving: false })
 
     await waitFor(async () => (await readRecords())[0].messages.length === 2, 3000)
     const [record] = await readRecords()
@@ -262,10 +281,10 @@ describe('startUnsentEventsMirror', () => {
 
   it('removes the copy once the messages are handed to the request', async () => {
     const mirror = start()
-    mirror.onPendingChange({ unsent: ['a'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
     await waitFor(async () => (await readRecords()).length === 1)
 
-    mirror.onPendingChange({ unsent: [], queued: [] })
+    mirror.onPendingChange({ unsent: [], queued: [], leaving: false })
 
     await waitFor(async () => (await readRecords()).length === 0)
   })
@@ -356,14 +375,14 @@ describe('startUnsentEventsMirror', () => {
     )
     const consent = createTrackingConsentState(TrackingConsent.GRANTED)
     const mirror = start(consent)
-    mirror.onPendingChange({ unsent: ['a'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
     await waitFor(async () => (await readRecords()).length === 3)
 
     consent.update(TrackingConsent.NOT_GRANTED)
 
     await waitFor(async () => (await readRecords()).length === 1)
     expect((await readRecords())[0].pageId).toBe('other-app')
-    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [] })
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [], leaving: false })
     await new Promise((resolve) => window.setTimeout(resolve, 1500))
     expect((await readRecords()).length).toBe(1)
   })
