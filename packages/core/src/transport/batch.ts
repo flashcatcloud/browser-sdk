@@ -1,7 +1,9 @@
 import { DOCS_TROUBLESHOOTING, MORE_DETAILS, display } from '../tools/display'
 import type { Context } from '../tools/serialisation/context'
 import { objectValues } from '../tools/utils/polyfills'
-import { isPageExitReason } from '../browser/pageMayExitObservable'
+import { noop } from '../tools/utils/functionUtils'
+import { PageExitReason, isPageExitReason } from '../browser/pageMayExitObservable'
+import { DOM_EVENT, addEventListeners } from '../browser/addEventListener'
 import { jsonStringify } from '../tools/serialisation/jsonStringify'
 import type { Encoder, EncoderResult } from '../tools/encoder'
 import { computeBytesCount } from '../tools/utils/byteUtils'
@@ -12,6 +14,13 @@ import type { FlushController, FlushEvent } from './flushController'
 export interface PendingMessages {
   unsent: string[]
   queued: Array<{ id: number; messages: string[] }>
+  /**
+   * The page is leaving: a before_unload or page_frozen flush happened, and the page has not come
+   * back since (a regular flush, or the page shown, restored from the bfcache or resumed). Messages
+   * added meanwhile go out with the next exit send, and the page is frozen or gone right after it,
+   * so a copy of them could be left behind with no chance to remove it.
+   */
+  leaving: boolean
 }
 
 interface InFlightPayload {
@@ -22,6 +31,8 @@ interface InFlightPayload {
   handedOver: boolean
   /** Sent on exit while the intake was failing: kept until the retry queue drains. */
   exitCopy: boolean
+  /** Last sent as a keepalive fetch, which goes on after the page unloads. */
+  keepAlive: boolean
 }
 
 export interface Batch {
@@ -56,6 +67,7 @@ export function createBatch({
   let pendingAdded: string[] = []
   let inFlight: InFlightPayload[] = []
   let nextPayloadId = 0
+  let leaving = false
 
   function intakeFailing() {
     return inFlight.some((payload) => payload.queued && !payload.exitCopy)
@@ -63,10 +75,21 @@ export function createBatch({
 
   function notifyPendingChange() {
     if (onPendingChange) {
-      const sending = inFlight.filter((payload) => !payload.queued).map((payload) => payload.messages)
+      // While leaving, a keepalive fetch in flight counts as received, as a beacon does: it goes on
+      // after the page unloads. Not while the intake is failing. The payload stays in flight, so a
+      // later failure still reports it queued.
+      const keepAliveDelivers = leaving && !intakeFailing()
+      const sending = inFlight
+        .filter((payload) => !payload.queued && !(keepAliveDelivers && payload.keepAlive))
+        .map((payload) => payload.messages)
       onPendingChange({
-        unsent: ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
+        // While leaving, messages added go out with the next exit send, so only payloads in flight
+        // are at risk.
+        unsent: leaving
+          ? ([] as string[]).concat(...sending)
+          : ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
         queued: inFlight.filter((payload) => payload.queued).map(({ id, messages }) => ({ id, messages })),
+        leaving,
       })
     }
   }
@@ -76,7 +99,14 @@ export function createBatch({
     if (!onPendingChange || !messages.length) {
       return (payload) => payload
     }
-    const held: InFlightPayload = { id: nextPayloadId++, messages, queued: false, handedOver: false, exitCopy: false }
+    const held: InFlightPayload = {
+      id: nextPayloadId++,
+      messages,
+      queued: false,
+      handedOver: false,
+      exitCopy: false,
+      keepAlive: false,
+    }
     inFlight.push(held)
     return (payload) => {
       held.handedOver = true
@@ -96,10 +126,32 @@ export function createBatch({
             notifyPendingChange()
           }
         },
+        onTransport: (keepAlive: boolean) => {
+          if (held.keepAlive !== keepAlive) {
+            held.keepAlive = keepAlive
+            notifyPendingChange()
+          }
+        },
       }
     }
   }
   const flushSubscription = flushController.flushObservable.subscribe((event) => flush(event))
+
+  // A page shown again, restored from the bfcache or resumed after being frozen is not leaving.
+  const stopComebackListeners = onPendingChange
+    ? addEventListeners(
+        {},
+        window,
+        [DOM_EVENT.VISIBILITY_CHANGE, DOM_EVENT.PAGE_SHOW, DOM_EVENT.RESUME],
+        (event) => {
+          if (leaving && (event.type !== DOM_EVENT.VISIBILITY_CHANGE || document.visibilityState === 'visible')) {
+            leaving = false
+            notifyPendingChange()
+          }
+        },
+        { capture: true }
+      ).stop
+    : noop
 
   function push(serializedMessage: string, estimatedMessageBytesCount: number, key?: string) {
     flushController.notifyBeforeAddMessage(estimatedMessageBytesCount)
@@ -156,6 +208,11 @@ export function createBatch({
 
     const pageMightExit = isPageExitReason(event.reason)
     const send = pageMightExit ? request.sendOnExit : request.send
+    // A hidden page may run on for long (and be killed in the background): leaving starts with
+    // before_unload or page_frozen, and a regular flush shows the page is still running.
+    if (event.reason !== PageExitReason.HIDDEN) {
+      leaving = pageMightExit
+    }
 
     if (
       pageMightExit &&
@@ -202,7 +259,14 @@ export function createBatch({
       // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
       // this one dies; the intake drops them if the beacon did get through.
       if (exitMessages.length && intakeFailing()) {
-        inFlight.push({ id: nextPayloadId++, messages: exitMessages, queued: true, handedOver: true, exitCopy: true })
+        inFlight.push({
+          id: nextPayloadId++,
+          messages: exitMessages,
+          queued: true,
+          handedOver: true,
+          exitCopy: true,
+          keepAlive: false,
+        })
       }
     }
     notifyPendingChange()
@@ -212,7 +276,10 @@ export function createBatch({
     flushController,
     add: addOrUpdate,
     upsert: addOrUpdate,
-    stop: flushSubscription.unsubscribe,
+    stop: () => {
+      flushSubscription.unsubscribe()
+      stopComebackListeners()
+    },
   }
 }
 

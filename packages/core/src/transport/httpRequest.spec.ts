@@ -53,6 +53,22 @@ describe('httpRequest', () => {
       expect(requests[0].type).toBe('fetch-keepalive')
     })
 
+    it('tells the payload whether it went out as a keepalive fetch', async () => {
+      if (!interceptor.isFetchKeepAliveSupported()) {
+        pending('no fetch keepalive support')
+      }
+      interceptor.withFetch(DEFAULT_FETCH_MOCK, DEFAULT_FETCH_MOCK)
+      const small = jasmine.createSpy('small')
+      const big = jasmine.createSpy('big')
+
+      request.send({ data: '{"foo":"bar1"}', bytesCount: 10, onTransport: small })
+      request.send({ data: '{"foo":"bar2"}', bytesCount: BATCH_BYTES_LIMIT, onTransport: big })
+      await interceptor.waitForAllFetchCalls()
+
+      expect(small).toHaveBeenCalledOnceWith(true)
+      expect(big).toHaveBeenCalledOnceWith(false)
+    })
+
     it('should use fetch over fetch keepalive when the bytes count is too high', async () => {
       request.send({ data: '{"foo":"bar1"}\n{"foo":"bar2"}', bytesCount: BATCH_BYTES_LIMIT })
       await interceptor.waitForAllFetchCalls()
