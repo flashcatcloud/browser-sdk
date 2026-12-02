@@ -42,10 +42,10 @@ export interface Payload {
    */
   onQueued?: () => void
   /**
-   * FLASHCAT FORK - called when the payload goes out as a keepalive fetch, which the browser keeps
-   * sending after the page unloads.
+   * FLASHCAT FORK - called each time the payload goes out: whether as a keepalive fetch, which the
+   * browser keeps sending after the page unloads, or as a plain one, which is cancelled with it.
    */
-  onKeepAliveSent?: () => void
+  onTransport?: (keepAlive: boolean) => void
 }
 
 export interface RetryInfo {
@@ -113,14 +113,19 @@ export function fetchKeepAliveStrategy(
 
   if (canUseKeepAlive) {
     const fetchUrl = endpointBuilder.build('fetch-keepalive', payload)
-    if (payload.onKeepAliveSent) {
-      payload.onKeepAliveSent()
-    }
+    payload.onTransport?.(true)
 
     fetch(fetchUrl, { method: 'POST', body: payload.data, keepalive: true, mode: 'cors' })
       .then(monitor((response: Response) => onResponse?.({ status: response.status, type: response.type })))
-      .catch(monitor(() => fetchStrategy(endpointBuilder, payload, onResponse)))
+      .catch(
+        monitor(() => {
+          // Rejected (network error, or the browser's keepalive quota): sent again as a plain fetch.
+          payload.onTransport?.(false)
+          fetchStrategy(endpointBuilder, payload, onResponse)
+        })
+      )
   } else {
+    payload.onTransport?.(false)
     fetchStrategy(endpointBuilder, payload, onResponse)
   }
 }

@@ -137,7 +137,9 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
     recoverOrphans(opened)
     syncQueued(opened)
     if (holdsAnything()) {
-      scheduleWrite()
+      // At once: the page may already be leaving and be frozen before a timer runs.
+      writeNow()
+      scheduleWrite(HEARTBEAT_INTERVAL)
     }
   })
 
@@ -150,6 +152,9 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       return
     }
     unsent = pending.unsent
+    if (!pending.leaving) {
+      recordWrittenWhileLeaving = false
+    }
     const previous = queued
     queued = pending.queued.map(({ id, messages }) => {
       for (const entry of previous) {
@@ -177,16 +182,12 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       return
     }
-    if (pending.leaving) {
+    if (pending.leaving && !recordWrittenWhileLeaving && db) {
       // What is left (queued payloads, a plain fetch in flight) is kept, and the page may be frozen
-      // before a timer runs: the record is written once, at once.
-      if (!recordWrittenWhileLeaving) {
-        recordWrittenWhileLeaving = true
-        writeNow()
-      }
-      return
+      // before a timer runs: the record is written once at once, then on the usual heartbeat.
+      recordWrittenWhileLeaving = true
+      writeNow()
     }
-    recordWrittenWhileLeaving = false
     scheduleWrite()
   }
 

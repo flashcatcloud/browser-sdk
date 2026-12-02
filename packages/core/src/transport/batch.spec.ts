@@ -1,5 +1,5 @@
 import type { MockFlushController } from '../../test'
-import { createMockFlushController } from '../../test'
+import { createMockFlushController, createNewEvent, registerCleanupTask } from '../../test'
 import { display } from '../tools/display'
 import type { Encoder } from '../tools/encoder'
 import { createIdentityEncoder } from '../tools/encoder'
@@ -271,6 +271,7 @@ describe('batch', () => {
         messageBytesLimit: MESSAGE_BYTES_LIMIT,
         onPendingChange: (messages) => pending.push(messages),
       })
+      registerCleanupTask(() => batch.stop())
     })
 
     it('reports the unsent added and upserted messages', () => {
@@ -361,7 +362,7 @@ describe('batch', () => {
     it('counts a keepalive fetch in flight on page exit as received', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush()
-      transport.send.calls.mostRecent().args[0].onKeepAliveSent!()
+      transport.send.calls.mostRecent().args[0].onTransport!(true)
       expect(last().unsent).toEqual(['{"message":"hello"}'])
 
       batch.add({ message: 'last' })
@@ -386,7 +387,7 @@ describe('batch', () => {
       transport.send.calls.mostRecent().args[0].onQueued!()
       batch.add({ message: 'second' })
       flushController.notifyFlush()
-      transport.send.calls.mostRecent().args[0].onKeepAliveSent!()
+      transport.send.calls.mostRecent().args[0].onTransport!(true)
 
       batch.add({ message: 'last' })
       flushController.notifyFlush('before_unload')
@@ -412,6 +413,59 @@ describe('batch', () => {
       batch.add({ message: 'background' })
 
       expect(last()).toEqual({ unsent: ['{"message":"background"}'], queued: [], leaving: false })
+    })
+
+    it('keeps a keepalive fetch in flight while the page is only hidden', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      transport.send.calls.mostRecent().args[0].onTransport!(true)
+
+      batch.add({ message: 'background' })
+      flushController.notifyFlush('visibility_hidden')
+
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [], leaving: false })
+    })
+
+    it('reports a keepalive fetch counted as received on exit as queued if it fails after all', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      const payload = transport.send.calls.mostRecent().args[0]
+      payload.onTransport!(true)
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+      expect(last().unsent).toEqual([])
+
+      payload.onQueued!()
+
+      expect(last().queued).toEqual([{ id: 0, messages: ['{"message":"hello"}'] }])
+    })
+
+    it('keeps a keepalive fetch sent again as a plain fetch at risk on exit', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      const payload = transport.send.calls.mostRecent().args[0]
+      payload.onTransport!(true)
+      payload.onTransport!(false)
+
+      batch.add({ message: 'last' })
+      flushController.notifyFlush('before_unload')
+
+      expect(last().unsent).toEqual(['{"message":"hello"}'])
+    })
+
+    it('stops leaving when the page comes back', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush('before_unload')
+      expect(last().leaving).toBe(true)
+
+      window.dispatchEvent(createNewEvent('pageshow'))
+      expect(last().leaving).toBe(false)
+
+      batch.add({ message: 'again' })
+      flushController.notifyFlush('page_frozen')
+      expect(last().leaving).toBe(true)
+      window.dispatchEvent(createNewEvent('resume'))
+      expect(last().leaving).toBe(false)
     })
 
     it('counts messages sent on page exit as received', () => {

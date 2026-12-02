@@ -1,7 +1,9 @@
 import { DOCS_TROUBLESHOOTING, MORE_DETAILS, display } from '../tools/display'
 import type { Context } from '../tools/serialisation/context'
 import { objectValues } from '../tools/utils/polyfills'
+import { noop } from '../tools/utils/functionUtils'
 import { PageExitReason, isPageExitReason } from '../browser/pageMayExitObservable'
+import { DOM_EVENT, addEventListeners } from '../browser/addEventListener'
 import { jsonStringify } from '../tools/serialisation/jsonStringify'
 import type { Encoder, EncoderResult } from '../tools/encoder'
 import { computeBytesCount } from '../tools/utils/byteUtils'
@@ -13,9 +15,10 @@ export interface PendingMessages {
   unsent: string[]
   queued: Array<{ id: number; messages: string[] }>
   /**
-   * The page is leaving: an exit flush other than visibility_hidden happened, and no regular flush
-   * since. Messages added meanwhile go out with the next exit send, and the page is frozen or gone
-   * right after it, so a copy of them could be left behind with no chance to remove it.
+   * The page is leaving: a before_unload or page_frozen flush happened, and the page has not come
+   * back since (a regular flush, or the page shown, restored from the bfcache or resumed). Messages
+   * added meanwhile go out with the next exit send, and the page is frozen or gone right after it,
+   * so a copy of them could be left behind with no chance to remove it.
    */
   leaving: boolean
 }
@@ -28,7 +31,7 @@ interface InFlightPayload {
   handedOver: boolean
   /** Sent on exit while the intake was failing: kept until the retry queue drains. */
   exitCopy: boolean
-  /** Last sent as a keepalive fetch, which outlives the page. */
+  /** Last sent as a keepalive fetch, which goes on after the page unloads. */
   keepAlive: boolean
 }
 
@@ -72,7 +75,13 @@ export function createBatch({
 
   function notifyPendingChange() {
     if (onPendingChange) {
-      const sending = inFlight.filter((payload) => !payload.queued).map((payload) => payload.messages)
+      // While leaving, a keepalive fetch in flight counts as received, as a beacon does: it goes on
+      // after the page unloads. Not while the intake is failing. The payload stays in flight, so a
+      // later failure still reports it queued.
+      const keepAliveDelivers = leaving && !intakeFailing()
+      const sending = inFlight
+        .filter((payload) => !payload.queued && !(keepAliveDelivers && payload.keepAlive))
+        .map((payload) => payload.messages)
       onPendingChange({
         // While leaving, messages added go out with the next exit send, so only payloads in flight
         // are at risk.
@@ -117,13 +126,32 @@ export function createBatch({
             notifyPendingChange()
           }
         },
-        onKeepAliveSent: () => {
-          held.keepAlive = true
+        onTransport: (keepAlive: boolean) => {
+          if (held.keepAlive !== keepAlive) {
+            held.keepAlive = keepAlive
+            notifyPendingChange()
+          }
         },
       }
     }
   }
   const flushSubscription = flushController.flushObservable.subscribe((event) => flush(event))
+
+  // A page shown again, restored from the bfcache or resumed after being frozen is not leaving.
+  const stopComebackListeners = onPendingChange
+    ? addEventListeners(
+        {},
+        window,
+        [DOM_EVENT.VISIBILITY_CHANGE, DOM_EVENT.PAGE_SHOW, DOM_EVENT.RESUME],
+        (event) => {
+          if (leaving && (event.type !== DOM_EVENT.VISIBILITY_CHANGE || document.visibilityState === 'visible')) {
+            leaving = false
+            notifyPendingChange()
+          }
+        },
+        { capture: true }
+      ).stop
+    : noop
 
   function push(serializedMessage: string, estimatedMessageBytesCount: number, key?: string) {
     flushController.notifyBeforeAddMessage(estimatedMessageBytesCount)
@@ -180,8 +208,8 @@ export function createBatch({
 
     const pageMightExit = isPageExitReason(event.reason)
     const send = pageMightExit ? request.sendOnExit : request.send
-    // A hidden page may run on for long; leaving starts with beforeunload, pagehide or freeze, and
-    // ends with the next regular flush (a cancelled unload, a page restored from the bfcache).
+    // A hidden page may run on for long (and be killed in the background): leaving starts with
+    // before_unload or page_frozen, and a regular flush shows the page is still running.
     if (event.reason !== PageExitReason.HIDDEN) {
       leaving = pageMightExit
     }
@@ -227,12 +255,6 @@ export function createBatch({
         flushedMessages
       )
       inFlight = inFlight.filter((payload) => payload.handedOver)
-      // A keepalive fetch in flight goes on after the page unloads, as a beacon does: counted as
-      // received too, unless the intake is failing. A plain fetch (too big for keepalive) is
-      // cancelled with the page and stays.
-      if (!intakeFailing()) {
-        inFlight = inFlight.filter((payload) => payload.queued || !payload.keepAlive)
-      }
       // Sent on exit counts as received, unless the retry queue holds payloads: the intake is failing
       // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
       // this one dies; the intake drops them if the beacon did get through.
@@ -254,7 +276,10 @@ export function createBatch({
     flushController,
     add: addOrUpdate,
     upsert: addOrUpdate,
-    stop: flushSubscription.unsubscribe,
+    stop: () => {
+      flushSubscription.unsubscribe()
+      stopComebackListeners()
+    },
   }
 }
 

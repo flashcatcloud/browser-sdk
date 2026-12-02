@@ -161,11 +161,13 @@ describe('startUnsentEventsMirror', () => {
 
   it('writes its record at once when leaving with payloads still at risk', async () => {
     const mirror = start()
-    await waitFor(async () => {
-      mirror.onPendingChange({ unsent: ['in-flight'], queued: [{ id: 1, messages: ['q1'] }], leaving: true })
-      return (await readRecords()).length === 1
-    }, 1000)
-    expect((await readRecords())[0].messages).toEqual(['in-flight'])
+    mirror.onPendingChange({ unsent: ['in-flight'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+
+    // Within the one-second write interval: only the leaving path writes this soon.
+    mirror.onPendingChange({ unsent: ['in-flight', 'plain'], queued: [], leaving: true })
+
+    await waitFor(async () => (await readRecords())[0].messages.length === 2, 500)
   })
 
   it('keeps its record as a heartbeat while it holds only queued payloads', async () => {
