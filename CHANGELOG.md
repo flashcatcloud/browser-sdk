@@ -18,6 +18,15 @@
 
 ---
 
+## v0.7.1
+
+**Internal Changes:**
+
+- Merge pull request #69 from flashcatcloud/feat/rum-backfill-keepalive-exit
+- fix(core): keep keepalive payloads reportable and end leaving on comeback [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- fix(core): stop mirroring messages once the page is leaving [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- feat(core): count a keepalive fetch in flight on page exit as received [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+
 ## v0.7.0
 
 **Internal Changes:**
