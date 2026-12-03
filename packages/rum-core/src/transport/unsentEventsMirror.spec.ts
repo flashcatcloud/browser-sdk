@@ -110,7 +110,7 @@ describe('startUnsentEventsMirror', () => {
   }
 
   function exitMarkerKeys() {
-    return Object.keys(localStorage).filter((key) => key.indexOf(EXIT_MARKER_PREFIX) === 0)
+    return Object.keys(localStorage).filter((key) => key.startsWith(EXIT_MARKER_PREFIX))
   }
 
   function putExitMarker(pageId: string, marker: ExitMarker) {
@@ -411,7 +411,7 @@ describe('startUnsentEventsMirror', () => {
     const keys = exitMarkerKeys()
     expect(keys.length).toBe(1)
     const marker = JSON.parse(localStorage.getItem(keys[0])!) as ExitMarker
-    expect(marker.unsent).toEqual([fingerprint('b')])
+    expect(marker.unsent).toEqual([fingerprint('b'), fingerprint('q')])
     expect(marker.queued).toEqual([3])
   })
 
@@ -432,20 +432,67 @@ describe('startUnsentEventsMirror', () => {
       { pageId: 'dead-page', id: 1, messages: [ev('error')] },
       { pageId: 'dead-page', id: 2, messages: [ev('long_task')] }
     )
-    putExitMarker('dead-page', { at: record.updatedAt + 10, unsent: [fingerprint(ev('view'))], queued: [2] })
+    putExitMarker('dead-page', { seq: 1, unsent: [fingerprint(ev('view'))], queued: [2] })
 
     start()
 
     await waitFor(async () => (await readRecords()).length === 0)
     expect(sentBodies()).toEqual([`${ev('long_task')}\n${ev('view')}`])
     expect(await readQueued()).toEqual([])
+    await waitFor(() => exitMarkerKeys().length === 0)
+  })
+
+  it('recovers from the record the messages of a listed queued payload that was never written', async () => {
+    // Exit while the intake fails: the exit copy is queued, and the page ends before its write.
+    await putRecords(orphan({ messages: [ev('action'), ev('error')] }))
+    putExitMarker('dead-page', { seq: 1, unsent: [fingerprint(ev('error'))], queued: [7] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+    expect(sentBodies()).toEqual([ev('error')])
+  })
+
+  it('sends once a message both the record and a listed queued payload hold', async () => {
+    await putRecords(orphan({ messages: [ev('error')] }))
+    await putQueued({ pageId: 'dead-page', id: 7, messages: [ev('error')] })
+    putExitMarker('dead-page', { seq: 1, unsent: [fingerprint(ev('error'))], queued: [7] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+    expect(sentBodies()).toEqual([ev('error')])
+  })
+
+  it('orders its record writes after its exit marker without relying on the clock', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false, exit: true })
+    const marker = JSON.parse(localStorage.getItem(exitMarkerKeys()[0])!) as ExitMarker
+
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [], leaving: false })
+
+    await waitFor(async () => (await readRecords())[0].messages.length === 2)
+    expect((await readRecords())[0].seq!).toBeGreaterThan(marker.seq)
+  })
+
+  it("removes the page's exit marker when tracking consent is withdrawn", async () => {
+    const consent = createTrackingConsentState(TrackingConsent.GRANTED)
+    const mirror = start(consent)
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+    mirror.onPendingChange({ unsent: ['b'], queued: [], leaving: false, exit: true })
+    expect(exitMarkerKeys().length).toBe(1)
+
+    consent.update(TrackingConsent.NOT_GRANTED)
+
     expect(exitMarkerKeys()).toEqual([])
   })
 
   it('drops a copy the exit marker shows was all delivered', async () => {
-    const record = orphan()
-    await putRecords(record)
-    putExitMarker('dead-page', { at: record.updatedAt, unsent: [], queued: [] })
+    await putRecords(orphan({ seq: 3 }))
+    putExitMarker('dead-page', { seq: 3, unsent: [], queued: [] })
 
     start()
 
@@ -454,9 +501,8 @@ describe('startUnsentEventsMirror', () => {
   })
 
   it('recovers the whole copy when the record is newer than the exit marker', async () => {
-    const record = orphan()
-    await putRecords(record)
-    putExitMarker('dead-page', { at: record.updatedAt - 10, unsent: [], queued: [] })
+    await putRecords(orphan({ seq: 5 }))
+    putExitMarker('dead-page', { seq: 4, unsent: [], queued: [] })
 
     start()
 
@@ -466,8 +512,8 @@ describe('startUnsentEventsMirror', () => {
 
   it('removes exit markers left without a record', async () => {
     await putRecords(orphan({ pageId: 'live-page', updatedAt: Date.now() }))
-    putExitMarker('gone-page', { at: Date.now(), unsent: [], queued: [] })
-    putExitMarker('live-page', { at: Date.now(), unsent: [], queued: [] })
+    putExitMarker('gone-page', { seq: 1, unsent: [], queued: [] })
+    putExitMarker('live-page', { seq: 1, unsent: [], queued: [] })
 
     start()
 

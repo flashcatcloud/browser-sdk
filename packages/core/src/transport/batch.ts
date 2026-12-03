@@ -22,8 +22,8 @@ export interface PendingMessages {
    */
   leaving: boolean
   /**
-   * Set on the change an exit flush (before_unload, visibility_hidden, page_frozen) makes: the page
-   * may be ended right after it, before an asynchronous write of this state can complete.
+   * Set on the change an exit flush makes: the page may be ended right after it, before an
+   * asynchronous write of this state can complete.
    */
   exit?: true
 }

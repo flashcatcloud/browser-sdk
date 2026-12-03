@@ -48,11 +48,13 @@ export const RECOVERED_REQUEST_MAX_BYTES = 64 * ONE_KIBI_BYTE
 export const EXIT_MARKER_PREFIX = '_fc_rum_exit_'
 
 /**
- * What a page still held when it last flushed on exit: fingerprints of its unsent messages and the
- * ids of its queued payloads. Written synchronously, so it outlives a page ended right after.
+ * What a page still held when it last flushed on exit: fingerprints of its unsent messages and of the
+ * messages of its queued payloads (whose writes may not have completed either), and the ids of those
+ * payloads. Written synchronously, so it outlives a page ended right after. `seq` orders it with the
+ * page's record writes.
  */
 export interface ExitMarker {
-  at: number
+  seq: number
   unsent: string[]
   queued: number[]
 }
@@ -63,6 +65,8 @@ export interface UnsentRecord {
   applicationId: string
   messages: string[]
   updatedAt: number
+  /** Orders the page's record writes and exit markers: a wall clock may stand still or go back. */
+  seq?: number
   claimedBy?: string
   claimedAt?: number
   attempts?: number
@@ -123,6 +127,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
   let writeTimeoutId: TimeoutId | undefined
   let recordWrittenWhileLeaving = false
   let stopped = false
+  let seq = 0
   // Recovery requests go one at a time, so a page start never bursts them.
   let sending: Promise<unknown> = Promise.resolve()
 
@@ -132,6 +137,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
     }
     stopped = true
     clearTimeout(writeTimeoutId)
+    removeExitMarker(pageId)
     if (db) {
       deleteApplicationRecords(db, applicationId)
     }
@@ -190,9 +196,10 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       syncQueued(db)
       if (pending.exit) {
+        seq += 1
         writeExitMarker(pageId, {
-          at: dateNow(),
-          unsent: unsent.map(fingerprint),
+          seq,
+          unsent: unsent.concat(...queued.map((entry) => entry.messages)).map(fingerprint),
           queued: queued.map((entry) => entry.id),
         })
       }
@@ -252,11 +259,13 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       return
     }
     lastWriteAt = dateNow()
+    seq += 1
     writeOwnRecord(db, {
       pageId,
       applicationId,
       messages: keepNewest(unsent, MIRROR_MAX_BYTES),
       updatedAt: lastWriteAt,
+      seq,
     })
   }
 
@@ -344,7 +353,6 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       if (index >= requests.length) {
         deleteClaimedRecord(database, record, pageId)
-        removeExitMarker(record.pageId)
         return Promise.resolve()
       }
       return postRecovered(requests[index].messages).then(
@@ -360,7 +368,6 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
           if (!isDelivered(status)) {
             if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
               deleteClaimedRecord(database, record, pageId, true)
-              removeExitMarker(record.pageId)
             }
             return
           }
@@ -476,7 +483,8 @@ function sumBytes(messages: string[]) {
 /**
  * Narrows a claimed record and its queued payloads to what its page still held at its last exit
  * flush, unless the record was written after it. Queued payloads the marker no longer lists were
- * delivered: they are removed.
+ * delivered: they are removed. The record keeps a held message unless a queued payload read here
+ * already carries it: a payload the marker lists may never have been written.
  */
 function applyExitMarker(
   db: IDBDatabase,
@@ -484,18 +492,28 @@ function applyExitMarker(
   payloads: QueuedPayloadRecord[]
 ): [UnsentRecord, QueuedPayloadRecord[]] {
   const marker = readExitMarker(record.pageId)
-  if (!marker || marker.at < record.updatedAt) {
+  if (!marker || marker.seq < (record.seq || 0)) {
     return [record, payloads]
   }
-  const unsent = new Set(marker.unsent)
-  const keptPayloads = payloads.filter((payload) => {
-    if (marker.queued.indexOf(payload.id) >= 0) {
-      return true
-    }
-    deleteQueuedPayload(db, record.pageId, payload.id)
-    return false
-  })
-  return [{ ...record, messages: record.messages.filter((message) => unsent.has(fingerprint(message))) }, keptPayloads]
+  const held = new Set(marker.unsent)
+  const listed = new Set(marker.queued)
+  payloads
+    .filter((payload) => !listed.has(payload.id))
+    .forEach((payload) => deleteQueuedPayload(db, record.pageId, payload.id))
+  const keptPayloads = payloads.filter((payload) => listed.has(payload.id))
+  const inPayloads = new Set(
+    ([] as string[]).concat(...keptPayloads.map((payload) => payload.messages)).map(fingerprint)
+  )
+  return [
+    {
+      ...record,
+      messages: record.messages.filter((message) => {
+        const id = fingerprint(message)
+        return held.has(id) && !inPayloads.has(id)
+      }),
+    },
+    keptPayloads,
+  ]
 }
 
 /**
@@ -517,32 +535,19 @@ export function fingerprint(message: string) {
   /* eslint-enable no-bitwise */
 }
 
-function getLocalStorage(): Storage | undefined {
-  try {
-    return window.localStorage || undefined
-  } catch {
-    // some privacy settings throw on access
-    return undefined
-  }
-}
-
 function writeExitMarker(pageId: string, marker: ExitMarker) {
   try {
-    const storage = getLocalStorage()
-    if (storage) {
-      storage.setItem(EXIT_MARKER_PREFIX + pageId, JSON.stringify(marker))
-    }
+    localStorage.setItem(EXIT_MARKER_PREFIX + pageId, JSON.stringify(marker))
   } catch {
-    // quota exceeded: the copy is recovered whole, the intake drops what was delivered
+    // unavailable or full: the copy is recovered whole, the intake drops what was delivered
   }
 }
 
 function readExitMarker(pageId: string): ExitMarker | undefined {
   try {
-    const storage = getLocalStorage()
-    const value = storage && storage.getItem(EXIT_MARKER_PREFIX + pageId)
+    const value = localStorage.getItem(EXIT_MARKER_PREFIX + pageId)
     const marker = value ? (JSON.parse(value) as ExitMarker) : undefined
-    return marker && typeof marker.at === 'number' && isStrings(marker.unsent) && Array.isArray(marker.queued)
+    return marker && typeof marker.seq === 'number' && isStrings(marker.unsent) && Array.isArray(marker.queued)
       ? marker
       : undefined
   } catch {
@@ -552,10 +557,7 @@ function readExitMarker(pageId: string): ExitMarker | undefined {
 
 function removeExitMarker(pageId: string) {
   try {
-    const storage = getLocalStorage()
-    if (storage) {
-      storage.removeItem(EXIT_MARKER_PREFIX + pageId)
-    }
+    localStorage.removeItem(EXIT_MARKER_PREFIX + pageId)
   } catch {
     // left for the next page start
   }
@@ -563,18 +565,14 @@ function removeExitMarker(pageId: string) {
 
 function removeExitMarkersExcept(pageIds: string[]) {
   try {
-    const storage = getLocalStorage()
-    if (!storage) {
-      return
-    }
     const stale: string[] = []
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i)
-      if (key && key.indexOf(EXIT_MARKER_PREFIX) === 0 && pageIds.indexOf(key.slice(EXIT_MARKER_PREFIX.length)) < 0) {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(EXIT_MARKER_PREFIX) && pageIds.indexOf(key.slice(EXIT_MARKER_PREFIX.length)) < 0) {
         stale.push(key)
       }
     }
-    stale.forEach((key) => storage.removeItem(key))
+    stale.forEach((key) => localStorage.removeItem(key))
   } catch {
     // left for the next page start
   }
@@ -679,7 +677,8 @@ function updateClaimedRecord(
   claimed: UnsentRecord,
   claimerId: string,
   update: ((current: UnsentRecord) => UnsentRecord) | 'delete',
-  withQueued = false
+  withQueued = false,
+  onDeleted: () => void = noop
 ) {
   try {
     const transaction = db.transaction([UNSENT_EVENTS_STORE, QUEUED_PAYLOADS_STORE], 'readwrite')
@@ -695,6 +694,7 @@ function updateClaimedRecord(
         if (withQueued) {
           transaction.objectStore(QUEUED_PAYLOADS_STORE).delete(pageRange(claimed.pageId))
         }
+        transaction.oncomplete = monitor(onDeleted)
       } else {
         store.put(update(current))
       }
@@ -704,9 +704,12 @@ function updateClaimedRecord(
   }
 }
 
-/** Deletes a record this page claimed and sent, or gave up (with its queued payloads). */
+/**
+ * Deletes a record this page claimed and sent, or gave up (with its queued payloads), then its exit
+ * marker: removed first, a record left behind would be recovered whole.
+ */
 function deleteClaimedRecord(db: IDBDatabase, claimed: UnsentRecord, claimerId: string, withQueued = false) {
-  updateClaimedRecord(db, claimed, claimerId, 'delete', withQueued)
+  updateClaimedRecord(db, claimed, claimerId, 'delete', withQueued, () => removeExitMarker(claimed.pageId))
 }
 
 function putQueuedPayload(db: IDBDatabase, payload: QueuedPayloadRecord) {
