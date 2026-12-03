@@ -49,13 +49,27 @@ export function sendWithRetryStrategy(
     send(payload, state, sendStrategy, {
       onSuccess: () => retryQueuedPayloads(RetryReason.AFTER_SUCCESS, state, sendStrategy, trackType, reportError),
       onFailure: () => {
-        state.queuedPayloads.enqueue(payload)
+        enqueue(state, payload)
         scheduleRetry(state, sendStrategy, trackType, reportError)
       },
     })
   } else {
-    state.queuedPayloads.enqueue(payload)
+    enqueue(state, payload)
   }
+}
+
+function enqueue(state: RetryState, payload: Payload) {
+  if (state.queuedPayloads.isFull()) {
+    // Dropped: nothing will send it any more.
+    if (payload.onSettled) {
+      payload.onSettled()
+    }
+    return
+  }
+  if (payload.onQueued) {
+    payload.onQueued()
+  }
+  state.queuedPayloads.enqueue(payload)
 }
 
 function scheduleRetry(
@@ -94,6 +108,9 @@ function send(
     state.bandwidthMonitor.remove(payload)
     if (!shouldRetryRequest(response)) {
       state.transportStatus = TransportStatus.UP
+      if (payload.onSettled) {
+        payload.onSettled()
+      }
       onSuccess()
     } else {
       // do not consider transport down if another ongoing request could succeed

@@ -64,7 +64,7 @@ export {
   SESSION_TIME_OUT_DELAY, // Exposed for tests
   SessionPersistence,
 } from './domain/session/sessionConstants'
-export type { HttpRequest, Payload, FlushEvent, FlushReason } from './transport'
+export type { HttpRequest, Payload, FlushEvent, FlushReason, PendingMessages } from './transport'
 export {
   createHttpRequest,
   canUseEventBridge,
