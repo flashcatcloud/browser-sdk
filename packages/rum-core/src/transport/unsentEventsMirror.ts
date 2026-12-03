@@ -77,6 +77,8 @@ export interface QueuedPayloadRecord {
   pageId: string
   id: number
   messages: string[]
+  /** Orders it with the page's exit markers: one queued after the last marker is not in it. */
+  seq?: number
 }
 
 interface QueuedEntry {
@@ -84,6 +86,8 @@ interface QueuedEntry {
   messages: string[]
   bytes: number
   written: boolean
+  /** Computed on the first exit flush that holds it, then reused. */
+  fingerprints?: string[]
 }
 
 /**
@@ -199,7 +203,11 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
         seq += 1
         writeExitMarker(pageId, {
           seq,
-          unsent: unsent.concat(...queued.map((entry) => entry.messages)).map(fingerprint),
+          unsent: unsent
+            .map(fingerprint)
+            .concat(
+              ...queued.map((entry) => entry.fingerprints || (entry.fingerprints = entry.messages.map(fingerprint)))
+            ),
           queued: queued.map((entry) => entry.id),
         })
       }
@@ -234,7 +242,8 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
         bytes += entry.bytes
         if (!entry.written) {
           entry.written = true
-          putQueuedPayload(database, { pageId, id: entry.id, messages: entry.messages })
+          seq += 1
+          putQueuedPayload(database, { pageId, id: entry.id, messages: entry.messages, seq })
         }
       } else if (entry.written) {
         entry.written = false
@@ -497,10 +506,11 @@ function applyExitMarker(
   }
   const held = new Set(marker.unsent)
   const listed = new Set(marker.queued)
-  payloads
-    .filter((payload) => !listed.has(payload.id))
-    .forEach((payload) => deleteQueuedPayload(db, record.pageId, payload.id))
-  const keptPayloads = payloads.filter((payload) => listed.has(payload.id))
+  // A payload written before the marker and not in it was delivered; one written after it is kept.
+  const delivered = (payload: QueuedPayloadRecord) =>
+    !listed.has(payload.id) && payload.seq !== undefined && payload.seq <= marker.seq
+  payloads.filter(delivered).forEach((payload) => deleteQueuedPayload(db, record.pageId, payload.id))
+  const keptPayloads = payloads.filter((payload) => !delivered(payload))
   const inPayloads = new Set(
     ([] as string[]).concat(...keptPayloads.map((payload) => payload.messages)).map(fingerprint)
   )
@@ -517,8 +527,8 @@ function applyExitMarker(
 }
 
 /**
- * A 53-bit hash of the message (cyrb53). A collision only keeps a delivered message among the
- * recovered ones, which the intake drops.
+ * A 53-bit hash of the message (cyrb53), far too wide for collisions between the few thousand
+ * messages a page holds to matter.
  */
 export function fingerprint(message: string) {
   /* eslint-disable no-bitwise */
@@ -539,7 +549,8 @@ function writeExitMarker(pageId: string, marker: ExitMarker) {
   try {
     localStorage.setItem(EXIT_MARKER_PREFIX + pageId, JSON.stringify(marker))
   } catch {
-    // unavailable or full: the copy is recovered whole, the intake drops what was delivered
+    // unavailable or full: an older marker must not apply either, the copy is recovered whole
+    removeExitMarker(pageId)
   }
 }
 

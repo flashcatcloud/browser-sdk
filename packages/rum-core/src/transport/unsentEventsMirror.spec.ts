@@ -429,10 +429,10 @@ describe('startUnsentEventsMirror', () => {
     const record = orphan({ messages: [ev('action'), ev('resource'), ev('view')] })
     await putRecords(record)
     await putQueued(
-      { pageId: 'dead-page', id: 1, messages: [ev('error')] },
-      { pageId: 'dead-page', id: 2, messages: [ev('long_task')] }
+      { pageId: 'dead-page', id: 1, messages: [ev('error')], seq: 1 },
+      { pageId: 'dead-page', id: 2, messages: [ev('long_task')], seq: 2 }
     )
-    putExitMarker('dead-page', { seq: 1, unsent: [fingerprint(ev('view'))], queued: [2] })
+    putExitMarker('dead-page', { seq: 3, unsent: [fingerprint(ev('view')), fingerprint(ev('long_task'))], queued: [2] })
 
     start()
 
@@ -451,6 +451,39 @@ describe('startUnsentEventsMirror', () => {
 
     await waitFor(async () => (await readRecords()).length === 0)
     expect(sentBodies()).toEqual([ev('error')])
+  })
+
+  it('keeps a queued payload written after the exit marker', async () => {
+    // The page went on in the background after an exit flush, and a send failed before it died.
+    await putRecords(orphan({ messages: [ev('view')] }))
+    await putQueued({ pageId: 'dead-page', id: 9, messages: [ev('error')], seq: 4 })
+    putExitMarker('dead-page', { seq: 3, unsent: [], queued: [] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+    expect(sentBodies()).toEqual([ev('error')])
+  })
+
+  it('stamps the queued payloads it writes with its sequence', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: [], queued: [{ id: 1, messages: ['q'] }], leaving: false })
+
+    await waitFor(async () => (await readQueued()).length === 1)
+    expect((await readQueued())[0].seq).toEqual(jasmine.any(Number))
+  })
+
+  it('removes its older exit marker when a new one cannot be written', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false, exit: true })
+    expect(exitMarkerKeys().length).toBe(1)
+    spyOn(Storage.prototype, 'setItem').and.throwError('QuotaExceededError')
+
+    mirror.onPendingChange({ unsent: ['a', 'b'], queued: [], leaving: false, exit: true })
+
+    expect(exitMarkerKeys()).toEqual([])
   })
 
   it('sends once a message both the record and a listed queued payload hold', async () => {
