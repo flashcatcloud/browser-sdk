@@ -223,8 +223,11 @@ export function createBatch({
       leaving = pageMightExit
     }
 
+    // Some embedded browsers end the page as soon as the exit send is made: a single send is reported
+    // before it is made. An async encoder may need two sends, and the page may end at the first one, so
+    // what they carry is reported only once both are made.
+    const reportExitFirst = pageMightExit && !encoder.isAsync
     if (pageMightExit) {
-      // Recorded before the exit send: some embedded browsers end the page as soon as it is made.
       if (onPendingChange) {
         // Payloads the async encoder had not produced yet went out with this exit send (finishSync
         // drops their callbacks).
@@ -247,7 +250,9 @@ export function createBatch({
           })
         }
       }
-      notifyPendingChange(true)
+      if (reportExitFirst) {
+        notifyPendingChange(true)
+      }
     }
 
     if (
@@ -283,8 +288,8 @@ export function createBatch({
         send(settle(formatPayloadFromEncoder(encoderResult)))
       })
     }
-    if (!pageMightExit) {
-      notifyPendingChange()
+    if (!reportExitFirst) {
+      notifyPendingChange(pageMightExit)
     }
   }
 

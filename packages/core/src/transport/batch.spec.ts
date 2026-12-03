@@ -430,6 +430,29 @@ describe('batch', () => {
       expect(exitRequest.sendOnExit).toHaveBeenCalled()
     })
 
+    it('reports the exit state only once the exit sends are made with an async encoder', () => {
+      const exitRequest = { send: jasmine.createSpy(), sendOnExit: jasmine.createSpy() } satisfies HttpRequest
+      const asyncEncoder = createIdentityEncoder()
+      asyncEncoder.isAsync = true
+      let sentWhenReported: boolean | undefined
+      batch = createBatch({
+        encoder: asyncEncoder,
+        request: exitRequest,
+        flushController,
+        messageBytesLimit: MESSAGE_BYTES_LIMIT,
+        onPendingChange: (messages) => {
+          if (messages.exit) {
+            sentWhenReported = exitRequest.sendOnExit.calls.count() > 0
+          }
+        },
+      })
+      batch.add(SMALL_MESSAGE)
+
+      flushController.notifyFlush('visibility_hidden')
+
+      expect(sentWhenReported).toBe(true)
+    })
+
     it('flags the change each exit flush makes, and only that one', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush()
