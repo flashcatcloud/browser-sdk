@@ -223,6 +223,33 @@ export function createBatch({
       leaving = pageMightExit
     }
 
+    if (pageMightExit) {
+      // Recorded before the exit send: some embedded browsers end the page as soon as it is made.
+      if (onPendingChange) {
+        // Payloads the async encoder had not produced yet went out with this exit send (finishSync
+        // drops their callbacks).
+        const exitMessages = ([] as string[]).concat(
+          ...inFlight.filter((payload) => !payload.handedOver).map((payload) => payload.messages),
+          flushedMessages
+        )
+        inFlight = inFlight.filter((payload) => payload.handedOver)
+        // Sent on exit counts as received, unless the retry queue holds payloads: the intake is failing
+        // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
+        // this one dies; the intake drops them if the beacon did get through.
+        if (exitMessages.length && intakeFailing()) {
+          inFlight.push({
+            id: nextPayloadId++,
+            messages: exitMessages,
+            queued: true,
+            handedOver: true,
+            exitCopy: true,
+            keepAlive: false,
+          })
+        }
+      }
+      notifyPendingChange(true)
+    }
+
     if (
       pageMightExit &&
       // Note: checking that the encoder is async is not strictly needed, but it's an optimization:
@@ -256,29 +283,9 @@ export function createBatch({
         send(settle(formatPayloadFromEncoder(encoderResult)))
       })
     }
-    if (pageMightExit && onPendingChange) {
-      // Payloads the async encoder had not produced yet went out with this exit send (finishSync
-      // drops their callbacks).
-      const exitMessages = ([] as string[]).concat(
-        ...inFlight.filter((payload) => !payload.handedOver).map((payload) => payload.messages),
-        flushedMessages
-      )
-      inFlight = inFlight.filter((payload) => payload.handedOver)
-      // Sent on exit counts as received, unless the retry queue holds payloads: the intake is failing
-      // then, and the beacon is most likely lost too. Kept as queued, so a later page sends them if
-      // this one dies; the intake drops them if the beacon did get through.
-      if (exitMessages.length && intakeFailing()) {
-        inFlight.push({
-          id: nextPayloadId++,
-          messages: exitMessages,
-          queued: true,
-          handedOver: true,
-          exitCopy: true,
-          keepAlive: false,
-        })
-      }
+    if (!pageMightExit) {
+      notifyPendingChange()
     }
-    notifyPendingChange(pageMightExit)
   }
 
   return {

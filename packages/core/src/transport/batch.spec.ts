@@ -407,6 +407,29 @@ describe('batch', () => {
       expect(last()).toEqual({ unsent: ['{"message":"late"}', '{"message":"alive"}'], queued: [], leaving: false })
     })
 
+    it('reports the exit state before making the exit send', () => {
+      // Its own request: the batch the suite set up flushes on the same controller.
+      const exitRequest = { send: jasmine.createSpy(), sendOnExit: jasmine.createSpy() } satisfies HttpRequest
+      let sentWhenReported: boolean | undefined
+      batch = createBatch({
+        encoder: createIdentityEncoder(),
+        request: exitRequest,
+        flushController,
+        messageBytesLimit: MESSAGE_BYTES_LIMIT,
+        onPendingChange: (messages) => {
+          if (messages.exit) {
+            sentWhenReported = exitRequest.sendOnExit.calls.count() > 0
+          }
+        },
+      })
+      batch.add(SMALL_MESSAGE)
+
+      flushController.notifyFlush('visibility_hidden')
+
+      expect(sentWhenReported).toBe(false)
+      expect(exitRequest.sendOnExit).toHaveBeenCalled()
+    })
+
     it('flags the change each exit flush makes, and only that one', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush()
