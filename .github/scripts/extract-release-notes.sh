@@ -74,8 +74,11 @@ count="$(head -n 1 "$tmp" | sed 's/^COUNT //')"
 body="$(tail -n +2 "$tmp")"
 
 if [ "$public_only" -eq 1 ]; then
+  # Read to the end instead of exiting at the Internal label: an early exit closes the pipe
+  # and a long Internal part then kills the writer with SIGPIPE.
   body="$(printf '%s\n' "$body" | awk '
-    /^\*\*Internal Changes:\*\*[ \t]*$/ { exit }
+    /^\*\*Internal Changes:\*\*[ \t]*$/ { internal = 1 }
+    internal { next }
     /^\*\*Public Changes:\*\*[ \t]*$/ { next }
     { print }
   ')"
