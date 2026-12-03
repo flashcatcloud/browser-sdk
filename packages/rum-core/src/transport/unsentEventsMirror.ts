@@ -44,6 +44,18 @@ export const MAX_QUEUED_PAYLOADS = 30
 export const QUEUED_MAX_BYTES = ONE_MEBI_BYTE
 /** Size of one recovery request. */
 export const RECOVERED_REQUEST_MAX_BYTES = 64 * ONE_KIBI_BYTE
+/** localStorage key of a page's exit marker, followed by its page id. */
+export const EXIT_MARKER_PREFIX = '_fc_rum_exit_'
+
+/**
+ * What a page still held when it last flushed on exit: fingerprints of its unsent messages and the
+ * ids of its queued payloads. Written synchronously, so it outlives a page ended right after.
+ */
+export interface ExitMarker {
+  at: number
+  unsent: string[]
+  queued: number[]
+}
 
 /** A page's record: the batch it has not handed to the request yet, and its heartbeat. */
 export interface UnsentRecord {
@@ -85,6 +97,12 @@ interface QueuedEntry {
  * every HEARTBEAT_INTERVAL while it holds anything, so a record left alone for ORPHAN_DELAY is a
  * dead page's. Several new pages may find the same record; the one whose transaction claims it sends
  * it, with that page's queued payloads.
+ *
+ * IndexedDB writes are asynchronous: a page ended right after its exit flush (a closed window of an
+ * embedded browser, a tab closed during a navigation) may never commit the write that drops what the
+ * exit send delivered, and its copy would be sent twice. So each exit flush also writes an exit
+ * marker to localStorage, synchronously: what the page still held. Recovering a record no newer than
+ * the marker sends only what the marker lists.
  *
  * Only the RUM batch is mirrored, not session replay segments. Withdrawn tracking consent deletes
  * this application's copies, this page's and the ones dead pages left, and ends the mirror for this
@@ -171,6 +189,13 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
         }
       }
       syncQueued(db)
+      if (pending.exit) {
+        writeExitMarker(pageId, {
+          at: dateNow(),
+          unsent: unsent.map(fingerprint),
+          queued: queued.map((entry) => entry.id),
+        })
+      }
     }
 
     clearTimeout(writeTimeoutId)
@@ -242,18 +267,26 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       const now = dateNow()
       let claims = 0
+      const kept: string[] = [pageId]
       for (const record of records) {
         if (!isRecord(record) || record.updatedAt < now - RECOVERED_MAX_AGE) {
           deletePage(database, record.pageId)
-        } else if (claims < MAX_RECOVERED_PER_START && isClaimable(record, now)) {
-          claims += 1
-          claimRecord(database, record.pageId, (claimed) => {
-            readQueuedPayloads(database, claimed.pageId, (payloads) => {
-              sending = sending.then(() => (stopped ? undefined : sendRecovered(database, claimed, payloads)))
+        } else {
+          kept.push(record.pageId)
+          if (claims < MAX_RECOVERED_PER_START && isClaimable(record, now)) {
+            claims += 1
+            claimRecord(database, record.pageId, (claimed) => {
+              readQueuedPayloads(database, claimed.pageId, (payloads) => {
+                sending = sending.then(() =>
+                  stopped ? undefined : sendRecovered(database, ...applyExitMarker(database, claimed, payloads))
+                )
+              })
             })
-          })
+          }
         }
       }
+      // A marker matters only next to its page's record.
+      removeExitMarkersExcept(kept)
     })
   }
 
@@ -311,6 +344,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
       }
       if (index >= requests.length) {
         deleteClaimedRecord(database, record, pageId)
+        removeExitMarker(record.pageId)
         return Promise.resolve()
       }
       return postRecovered(requests[index].messages).then(
@@ -326,6 +360,7 @@ export function startUnsentEventsMirror(configuration: RumConfiguration, trackin
           if (!isDelivered(status)) {
             if ((record.attempts || 0) >= MAX_SEND_ATTEMPTS) {
               deleteClaimedRecord(database, record, pageId, true)
+              removeExitMarker(record.pageId)
             }
             return
           }
@@ -436,6 +471,113 @@ function sumBytes(messages: string[]) {
     total += computeBytesCount(message)
   }
   return total
+}
+
+/**
+ * Narrows a claimed record and its queued payloads to what its page still held at its last exit
+ * flush, unless the record was written after it. Queued payloads the marker no longer lists were
+ * delivered: they are removed.
+ */
+function applyExitMarker(
+  db: IDBDatabase,
+  record: UnsentRecord,
+  payloads: QueuedPayloadRecord[]
+): [UnsentRecord, QueuedPayloadRecord[]] {
+  const marker = readExitMarker(record.pageId)
+  if (!marker || marker.at < record.updatedAt) {
+    return [record, payloads]
+  }
+  const unsent = new Set(marker.unsent)
+  const keptPayloads = payloads.filter((payload) => {
+    if (marker.queued.indexOf(payload.id) >= 0) {
+      return true
+    }
+    deleteQueuedPayload(db, record.pageId, payload.id)
+    return false
+  })
+  return [{ ...record, messages: record.messages.filter((message) => unsent.has(fingerprint(message))) }, keptPayloads]
+}
+
+/**
+ * A 53-bit hash of the message (cyrb53). A collision only keeps a delivered message among the
+ * recovered ones, which the intake drops.
+ */
+export function fingerprint(message: string) {
+  /* eslint-disable no-bitwise */
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < message.length; i++) {
+    const code = message.charCodeAt(i)
+    h1 = Math.imul(h1 ^ code, 2654435761)
+    h2 = Math.imul(h2 ^ code, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+  /* eslint-enable no-bitwise */
+}
+
+function getLocalStorage(): Storage | undefined {
+  try {
+    return window.localStorage || undefined
+  } catch {
+    // some privacy settings throw on access
+    return undefined
+  }
+}
+
+function writeExitMarker(pageId: string, marker: ExitMarker) {
+  try {
+    const storage = getLocalStorage()
+    if (storage) {
+      storage.setItem(EXIT_MARKER_PREFIX + pageId, JSON.stringify(marker))
+    }
+  } catch {
+    // quota exceeded: the copy is recovered whole, the intake drops what was delivered
+  }
+}
+
+function readExitMarker(pageId: string): ExitMarker | undefined {
+  try {
+    const storage = getLocalStorage()
+    const value = storage && storage.getItem(EXIT_MARKER_PREFIX + pageId)
+    const marker = value ? (JSON.parse(value) as ExitMarker) : undefined
+    return marker && typeof marker.at === 'number' && isStrings(marker.unsent) && Array.isArray(marker.queued)
+      ? marker
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function removeExitMarker(pageId: string) {
+  try {
+    const storage = getLocalStorage()
+    if (storage) {
+      storage.removeItem(EXIT_MARKER_PREFIX + pageId)
+    }
+  } catch {
+    // left for the next page start
+  }
+}
+
+function removeExitMarkersExcept(pageIds: string[]) {
+  try {
+    const storage = getLocalStorage()
+    if (!storage) {
+      return
+    }
+    const stale: string[] = []
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i)
+      if (key && key.indexOf(EXIT_MARKER_PREFIX) === 0 && pageIds.indexOf(key.slice(EXIT_MARKER_PREFIX.length)) < 0) {
+        stale.push(key)
+      }
+    }
+    stale.forEach((key) => storage.removeItem(key))
+  } catch {
+    // left for the next page start
+  }
 }
 
 /** Received, or rejected for good (4xx other than 408 and 429): either way not sent again. */

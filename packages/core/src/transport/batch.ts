@@ -21,6 +21,11 @@ export interface PendingMessages {
    * so a copy of them could be left behind with no chance to remove it.
    */
   leaving: boolean
+  /**
+   * Set on the change an exit flush (before_unload, visibility_hidden, page_frozen) makes: the page
+   * may be ended right after it, before an asynchronous write of this state can complete.
+   */
+  exit?: true
 }
 
 interface InFlightPayload {
@@ -73,7 +78,7 @@ export function createBatch({
     return inFlight.some((payload) => payload.queued && !payload.exitCopy)
   }
 
-  function notifyPendingChange() {
+  function notifyPendingChange(exit = false) {
     if (onPendingChange) {
       // While leaving, a keepalive fetch in flight counts as received, as a beacon does: it goes on
       // after the page unloads. Not while the intake is failing. The payload stays in flight, so a
@@ -82,7 +87,7 @@ export function createBatch({
       const sending = inFlight
         .filter((payload) => !payload.queued && !(keepAliveDelivers && payload.keepAlive))
         .map((payload) => payload.messages)
-      onPendingChange({
+      const pending: PendingMessages = {
         // While leaving, messages added go out with the next exit send, so only payloads in flight
         // are at risk.
         unsent: leaving
@@ -90,7 +95,11 @@ export function createBatch({
           : ([] as string[]).concat(...sending, pendingAdded, objectValues(upsertBuffer)),
         queued: inFlight.filter((payload) => payload.queued).map(({ id, messages }) => ({ id, messages })),
         leaving,
-      })
+      }
+      if (exit) {
+        pending.exit = true
+      }
+      onPendingChange(pending)
     }
   }
 
@@ -269,7 +278,7 @@ export function createBatch({
         })
       }
     }
-    notifyPendingChange()
+    notifyPendingChange(pageMightExit)
   }
 
   return {

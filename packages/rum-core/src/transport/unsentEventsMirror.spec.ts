@@ -2,9 +2,10 @@ import { registerCleanupTask } from '@flashcatcloud/browser-core/test'
 import { TrackingConsent, createTrackingConsentState } from '@flashcatcloud/browser-core'
 import type { Payload, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
-import type { QueuedPayloadRecord, UnsentRecord } from './unsentEventsMirror'
+import type { ExitMarker, QueuedPayloadRecord, UnsentRecord } from './unsentEventsMirror'
 import {
   DB_VERSION,
+  EXIT_MARKER_PREFIX,
   QUEUED_PAYLOADS_STORE,
   RECOVERED_REQUEST_MAX_BYTES,
   groupRecovery,
@@ -15,6 +16,7 @@ import {
   RECOVERED_MAX_AGE,
   UNSENT_EVENTS_DB,
   UNSENT_EVENTS_STORE,
+  fingerprint,
   keepNewest,
   startUnsentEventsMirror,
 } from './unsentEventsMirror'
@@ -107,11 +109,21 @@ describe('startUnsentEventsMirror', () => {
     }
   }
 
+  function exitMarkerKeys() {
+    return Object.keys(localStorage).filter((key) => key.indexOf(EXIT_MARKER_PREFIX) === 0)
+  }
+
+  function putExitMarker(pageId: string, marker: ExitMarker) {
+    localStorage.setItem(EXIT_MARKER_PREFIX + pageId, JSON.stringify(marker))
+  }
+
   beforeEach(async () => {
     await idb(indexedDB.deleteDatabase(UNSENT_EVENTS_DB))
+    exitMarkerKeys().forEach((key) => localStorage.removeItem(key))
     fetchSpy = spyOn(window, 'fetch').and.callFake(() => Promise.resolve(new Response(null, { status: 202 })))
     registerCleanupTask(() => {
       indexedDB.deleteDatabase(UNSENT_EVENTS_DB)
+      exitMarkerKeys().forEach((key) => localStorage.removeItem(key))
     })
   })
 
@@ -389,6 +401,80 @@ describe('startUnsentEventsMirror', () => {
     expect((await readRecords()).length).toBe(1)
   })
 
+  it('marks on an exit flush what is still unsent, synchronously', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+
+    mirror.onPendingChange({ unsent: ['b'], queued: [{ id: 3, messages: ['q'] }], leaving: false, exit: true })
+
+    const keys = exitMarkerKeys()
+    expect(keys.length).toBe(1)
+    const marker = JSON.parse(localStorage.getItem(keys[0])!) as ExitMarker
+    expect(marker.unsent).toEqual([fingerprint('b')])
+    expect(marker.queued).toEqual([3])
+  })
+
+  it('does not mark a change that is not an exit flush', async () => {
+    const mirror = start()
+    mirror.onPendingChange({ unsent: ['a'], queued: [], leaving: false })
+    await waitFor(async () => (await readRecords()).length === 1)
+
+    mirror.onPendingChange({ unsent: ['b'], queued: [], leaving: false })
+
+    expect(exitMarkerKeys()).toEqual([])
+  })
+
+  it('recovers only what the exit marker lists, then removes the marker', async () => {
+    const record = orphan({ messages: [ev('action'), ev('resource'), ev('view')] })
+    await putRecords(record)
+    await putQueued(
+      { pageId: 'dead-page', id: 1, messages: [ev('error')] },
+      { pageId: 'dead-page', id: 2, messages: [ev('long_task')] }
+    )
+    putExitMarker('dead-page', { at: record.updatedAt + 10, unsent: [fingerprint(ev('view'))], queued: [2] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+    expect(sentBodies()).toEqual([`${ev('long_task')}\n${ev('view')}`])
+    expect(await readQueued()).toEqual([])
+    expect(exitMarkerKeys()).toEqual([])
+  })
+
+  it('drops a copy the exit marker shows was all delivered', async () => {
+    const record = orphan()
+    await putRecords(record)
+    putExitMarker('dead-page', { at: record.updatedAt, unsent: [], queued: [] })
+
+    start()
+
+    await waitFor(async () => (await readRecords()).length === 0)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('recovers the whole copy when the record is newer than the exit marker', async () => {
+    const record = orphan()
+    await putRecords(record)
+    putExitMarker('dead-page', { at: record.updatedAt - 10, unsent: [], queued: [] })
+
+    start()
+
+    await waitFor(() => fetchSpy.calls.count() === 1)
+    expect(sentBodies()).toEqual([`${ev('action')}\n${ev('view')}`])
+  })
+
+  it('removes exit markers left without a record', async () => {
+    await putRecords(orphan({ pageId: 'live-page', updatedAt: Date.now() }))
+    putExitMarker('gone-page', { at: Date.now(), unsent: [], queued: [] })
+    putExitMarker('live-page', { at: Date.now(), unsent: [], queued: [] })
+
+    start()
+
+    await waitFor(() => exitMarkerKeys().length === 1)
+    expect(exitMarkerKeys()).toEqual([`${EXIT_MARKER_PREFIX}live-page`])
+  })
+
   it('drops copies too old for the intake to accept', async () => {
     await putRecords(orphan({ updatedAt: Date.now() - RECOVERED_MAX_AGE - 1000 }))
 
@@ -426,5 +512,13 @@ describe('keepNewest', () => {
     expect(keepNewest(['aa', '中文'], 6)).toEqual(['中文'], 'counted in UTF-8 bytes')
     expect(keepNewest(['aa', 'bb'], MIRROR_MAX_BYTES)).toEqual(['aa', 'bb'])
     expect(keepNewest(['toolong'], 3)).toEqual([])
+  })
+})
+
+describe('fingerprint', () => {
+  it('tells messages apart, and gives a message the same fingerprint every time', () => {
+    expect(fingerprint('{"a":1}')).toBe(fingerprint('{"a":1}'))
+    expect(fingerprint('{"a":1}')).not.toBe(fingerprint('{"a":2}'))
+    expect(fingerprint('')).not.toBe(fingerprint(' '))
   })
 })

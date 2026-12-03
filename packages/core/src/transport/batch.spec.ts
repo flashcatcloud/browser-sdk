@@ -356,7 +356,7 @@ describe('batch', () => {
       batch.add({ message: 'last' })
       flushController.notifyFlush('before_unload')
 
-      expect(last()).toEqual({ unsent: [], queued: [], leaving: true })
+      expect(last()).toEqual({ unsent: [], queued: [], leaving: true, exit: true })
     })
 
     it('counts a keepalive fetch in flight on page exit as received', () => {
@@ -368,7 +368,7 @@ describe('batch', () => {
       batch.add({ message: 'last' })
       flushController.notifyFlush('before_unload')
 
-      expect(last()).toEqual({ unsent: [], queued: [], leaving: true })
+      expect(last()).toEqual({ unsent: [], queued: [], leaving: true, exit: true })
     })
 
     it('keeps a plain fetch in flight on page exit', () => {
@@ -378,7 +378,7 @@ describe('batch', () => {
       batch.add({ message: 'last' })
       flushController.notifyFlush('before_unload')
 
-      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [], leaving: true })
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [], leaving: true, exit: true })
     })
 
     it('keeps a keepalive fetch in flight on page exit while the intake is failing', () => {
@@ -407,6 +407,22 @@ describe('batch', () => {
       expect(last()).toEqual({ unsent: ['{"message":"late"}', '{"message":"alive"}'], queued: [], leaving: false })
     })
 
+    it('flags the change each exit flush makes, and only that one', () => {
+      batch.add(SMALL_MESSAGE)
+      flushController.notifyFlush()
+      expect(last().exit).toBeUndefined()
+
+      batch.add({ message: 'hidden' })
+      flushController.notifyFlush('visibility_hidden')
+      expect(last().exit).toBe(true)
+
+      batch.add({ message: 'background' })
+      expect(last().exit).toBeUndefined()
+
+      flushController.notifyFlush('before_unload')
+      expect(last().exit).toBe(true)
+    })
+
     it('does not count a hidden page as leaving', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush('visibility_hidden')
@@ -423,7 +439,7 @@ describe('batch', () => {
       batch.add({ message: 'background' })
       flushController.notifyFlush('visibility_hidden')
 
-      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [], leaving: false })
+      expect(last()).toEqual({ unsent: ['{"message":"hello"}'], queued: [], leaving: false, exit: true })
     })
 
     it('reports a keepalive fetch counted as received on exit as queued if it fails after all', () => {
@@ -472,7 +488,7 @@ describe('batch', () => {
       batch.add(SMALL_MESSAGE)
       flushController.notifyFlush('before_unload')
 
-      expect(last()).toEqual({ unsent: [], queued: [], leaving: true })
+      expect(last()).toEqual({ unsent: [], queued: [], leaving: true, exit: true })
       expect(transport.sendOnExit).toHaveBeenCalled()
     })
   })
