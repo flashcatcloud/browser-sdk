@@ -368,6 +368,12 @@ export function createPreStartStrategy(
     },
 
     addDurationVital,
+
+    addOperationStepVital(name, stepType, options, failureReason) {
+      bufferApiCalls.add((startRumResult) =>
+        startRumResult.addOperationStepVital(name, stepType, options, failureReason)
+      )
+    },
   }
 
   return strategy
