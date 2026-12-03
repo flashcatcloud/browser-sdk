@@ -22,6 +22,9 @@ yarn release
 1. Prompts for the next version — pick a full version (`0.7.0`) or a prerelease (`0.7.0-beta.1`,
    `0.7.0-rc.1`).
 2. Updates `CHANGELOG.md` and opens it in your editor (`git var GIT_EDITOR`, `$VISUAL`, or `$EDITOR`).
+   The generated entries all go under `**Internal Changes:**`; write the customer-facing notes under
+   `**Public Changes:**`. Only the Public part becomes the GitHub Release body, and the pipeline fails
+   before anything is published if it is empty.
 3. Updates package versions, peer dependencies, `lerna.json`, and lockfiles.
 4. Commits the version bump, creates the `v<version>` tag, and pushes both to `origin`.
 
@@ -29,7 +32,8 @@ yarn release
 
 Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-auto.yml`):
 
-1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD`, runs `yarn format`,
+1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD`, extracts the Public
+   release notes from `CHANGELOG.md` (fails if missing or empty), runs `yarn format`,
    `yarn build`, `yarn lint`, `scripts/check-packages.js`, `yarn typecheck`, unit tests, TypeScript
    and SSR compatibility checks, builds the release bundles, and verifies ES5 compatibility.
 2. **CDN deployment (`deploy-prod`)**: uploads the verified bundles to OSS under
@@ -43,7 +47,10 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
    - Full releases publish under npm's default `latest` dist-tag.
    - Prereleases publish under their prerelease identifier dist-tag (e.g. `0.7.0-beta.1` ->
      `--dist-tag beta`) and never overwrite npm `latest`.
-4. **Notifications**: sends success or failure status notifications when the workflow completes.
+4. **GitHub Release (`github-release`)**: after npm publish succeeds, creates (or updates) the
+   `v<version>` GitHub Release with the Public section of `CHANGELOG.md` as its body. Prereleases are
+   marked as prereleases and never become the latest release.
+5. **Notifications**: sends success or failure status notifications when the workflow completes.
 
 ## Post-Release Verification
 

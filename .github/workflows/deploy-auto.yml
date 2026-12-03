@@ -38,6 +38,11 @@ jobs:
             exit 1
           fi
 
+      - name: Extract public release notes
+        run: |
+          VERSION=$(node -p "require('./lerna.json').version")
+          bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
+
       - name: Check release metadata
         run: node scripts/release/check-release.js
 
@@ -120,6 +125,34 @@ jobs:
         run: node ./scripts/deploy/publish-npm.js
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  github-release:
+    needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(node -p "require('./lerna.json').version")
+          bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
+          # A prerelease goes to npm under its own dist-tag and leaves CDN `latest` alone,
+          # so its GitHub Release must not be marked as the latest release either.
+          EXTRA=()
+          if [[ "$VERSION" == *-* ]]; then
+            EXTRA=(--prerelease --latest=false)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${EXTRA[@]}"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag "${EXTRA[@]}"
+          fi
 
   notify-success:
     needs: publish-npm
