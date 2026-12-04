@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*' # 当推送带有 v 前缀的标签时触发
 
+# The repository default gives every job a write token. Only `github-release` needs to write;
+# every other job, including the ones running third-party actions, gets a read-only token.
+permissions:
+  contents: read
+
 # No job here asks for `fetch-tags`. This workflow is triggered *by* the tag, so the tag is the ref
 # being checked out and is already present for `check-release.js`. Asking for `fetch-tags` makes
 # checkout fetch both the commit and the tag into the same `refs/tags/*`, which git refuses.
@@ -189,7 +194,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}
@@ -197,7 +202,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
       - name: Notify secondary DingTalk group on success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN_2 }}
@@ -227,7 +232,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment failure
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}
