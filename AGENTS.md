@@ -4,7 +4,7 @@ Notes for anyone (human or coding agent) changing or releasing this repository.
 
 ## Branches
 
-`publish` is the release branch. Pull requests target `publish`, and releases are tagged on it.
+`publish` is the release branch. Pull requests target `publish`, and every release (prereleases included) is tagged on it; `yarn release` and the release preflight both refuse any other branch.
 
 ## Release notes
 
@@ -17,7 +17,7 @@ Every release publishes this version's section of `CHANGELOG.md` as the GitHub R
 
 Heading: `## vX.Y.Z` (for a prerelease, `## vX.Y.Z-beta.1`).
 
-`yarn release` adds the section for you, with every commit listed under `**Internal Changes:**`. Fill in `**Public Changes:**` by hand. Only the Public part becomes the Release body; the Internal part never does. If the Public part is empty, the release preflight fails before the CDN upload and before npm.
+`yarn release` adds the section for you, with every commit listed under `**Internal Changes:**`. Fill in `**Public Changes:**` by hand. Only the Public part becomes the Release body; the Internal part never does. If the Public part is empty, `yarn release` stops before it commits and tags, and the release preflight checks it again before the CDN upload and before npm.
 
 ```md
 ## v0.8.0
@@ -34,4 +34,4 @@ Heading: `## vX.Y.Z` (for a prerelease, `## vX.Y.Z-beta.1`).
 
 ## Releasing
 
-See [RELEASE.md](RELEASE.md). In short: on `publish`, run `yarn release`, which bumps the version and pushes the `vX.Y.Z` tag; the tag triggers `.github/workflows/deploy-auto.yml` (CDN, npm, then the GitHub Release). A prerelease version gets a GitHub Release marked as a prerelease, never as the latest release.
+See [RELEASE.md](RELEASE.md). In short: on `publish`, run `yarn release`, which bumps the version and pushes the `vX.Y.Z` tag; the tag triggers `.github/workflows/deploy-auto.yml` (CDN, npm, then the GitHub Release). A prerelease version gets a GitHub Release marked as a prerelease, never as the latest release. A failed preflight never changes the version: delete the tag, fix on `publish`, and tag the same version again (see RELEASE.md, Handling a Failed Release).

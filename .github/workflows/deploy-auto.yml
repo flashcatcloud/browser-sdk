@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*' # 当推送带有 v 前缀的标签时触发
 
+# The repository default gives every job a write token. Only `github-release` needs to write;
+# every other job, including the ones running third-party actions, gets a read-only token.
+permissions:
+  contents: read
+
 # No job here asks for `fetch-tags`. This workflow is triggered *by* the tag, so the tag is the ref
 # being checked out and is already present for `check-release.js`. Asking for `fetch-tags` makes
 # checkout fetch both the commit and the tag into the same `refs/tags/*`, which git refuses.
@@ -42,6 +47,18 @@ jobs:
         run: |
           VERSION=$(node -p "require('./lerna.json').version")
           bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
+
+      # `yarn release` refuses other branches, but a tag can still be pushed by hand. Only commits
+      # already on `publish` ship; asking the compare API avoids unshallowing the checkout.
+      - name: Check the tag is on publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATUS=$(gh api "repos/${{ github.repository }}/compare/publish...${GITHUB_SHA}" --jq .status)
+          if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+            echo "::error::${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on the publish branch (compare: ${STATUS})"
+            exit 1
+          fi
 
       - name: Check release metadata
         run: node scripts/release/check-release.js
@@ -155,7 +172,7 @@ jobs:
           fi
 
   notify-success:
-    needs: publish-npm
+    needs: github-release
     runs-on: ubuntu-latest
     if: success()
     steps:
@@ -177,7 +194,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}
@@ -185,7 +202,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
       - name: Notify secondary DingTalk group on success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN_2 }}
@@ -193,7 +210,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
   notify-failure:
-    needs: [preflight, deploy-prod, publish-npm]
+    needs: [preflight, deploy-prod, publish-npm, github-release]
     runs-on: ubuntu-latest
     if: failure()
     steps:
@@ -215,7 +232,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment failure
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}
