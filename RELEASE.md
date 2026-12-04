@@ -70,12 +70,18 @@ npm accepts a publish from this repository only through Trusted Publishing: the 
 asks GitHub for an OIDC token (`id-token: write`), and lerna exchanges it with npm for a one-off
 publish token per package. Nothing has to be renewed.
 
+The job runs in the GitHub environment `npm-publish`, which only admits `v*` tags (repository
+Settings → Environments). npm only trusts tokens from that environment, so a branch that edits the
+workflow cannot publish.
+
 Each public package needs a trusted publisher on npmjs.com. Add it once per package, and when a new
 public package is added, before its first release:
 
 - Package settings → **Trusted Publisher** → **GitHub Actions**
 - Organization or user: `flashcatcloud`; repository: `browser-sdk`; workflow filename:
-  `deploy-auto.yml`; environment: leave empty.
+  `deploy-auto.yml`; environment: `npm-publish`.
+- Allowed actions: **Allow npm publish** checked (lerna publishes directly); **Allow npm dist-tag**
+  unchecked.
 
 The packages are `@flashcatcloud/browser-core`, `browser-logs`, `browser-rum`, `browser-rum-core`,
 `browser-rum-react`, `browser-rum-slim` and `browser-worker` (`yarn lerna ls` lists them).
