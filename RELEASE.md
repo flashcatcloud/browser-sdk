@@ -5,7 +5,9 @@ the tag triggers `.github/workflows/deploy-auto.yml`.
 
 ## Prerequisites
 
-- A clean checkout on the latest `publish` branch (do not release from `main`).
+- A clean checkout on the latest `publish` branch. Every release, prereleases included, is cut from
+  `publish`: `yarn release` refuses any other branch, and the pipeline preflight refuses a tag whose
+  commit is not on `publish`, before anything is published.
 - Push permission to `origin` for branches and `v*` tags.
 
 ## Cutting a Release
@@ -38,7 +40,8 @@ GitHub Release; the tag pipeline below does both.
 
 Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-auto.yml`):
 
-1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD`, extracts the Public
+1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD` and points at a commit on
+   `publish`, extracts the Public
    release notes from `CHANGELOG.md` (fails if missing or empty), runs `yarn format`,
    `yarn build`, `yarn lint`, `scripts/check-packages.js`, `yarn typecheck`, unit tests, TypeScript
    and SSR compatibility checks, builds the release bundles, and verifies ES5 compatibility.

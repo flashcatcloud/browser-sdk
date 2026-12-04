@@ -43,6 +43,18 @@ jobs:
           VERSION=$(node -p "require('./lerna.json').version")
           bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
 
+      # `yarn release` refuses other branches, but a tag can still be pushed by hand. Only commits
+      # already on `publish` ship; asking the compare API avoids unshallowing the checkout.
+      - name: Check the tag is on publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATUS=$(gh api "repos/${{ github.repository }}/compare/publish...${GITHUB_SHA}" --jq .status)
+          if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+            echo "::error::${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on the publish branch (compare: ${STATUS})"
+            exit 1
+          fi
+
       - name: Check release metadata
         run: node scripts/release/check-release.js
 

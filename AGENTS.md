@@ -4,7 +4,7 @@ Notes for anyone (human or coding agent) changing or releasing this repository.
 
 ## Branches
 
-`publish` is the release branch. Pull requests target `publish`, and releases are tagged on it.
+`publish` is the release branch. Pull requests target `publish`, and every release (prereleases included) is tagged on it; `yarn release` and the release preflight both refuse any other branch.
 
 ## Release notes
 

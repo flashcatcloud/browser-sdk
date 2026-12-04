@@ -62,7 +62,7 @@ cmd_build_json2type () {
 }
 
 cmd_release () {
-  [[ `git branch --show-current` != "main" ]] || fail 'please do not release from `main` branch'
+  [[ `git branch --show-current` == "publish" ]] || fail 'releases are cut from the `publish` branch only'
 
   # `lerna version` runs `git remote update`, which fetches every remote and recurses into their
   # submodules, even though lerna only compares against `origin`. Scoped GIT_CONFIG_* overrides
