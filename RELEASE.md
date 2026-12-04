@@ -92,14 +92,49 @@ into feature branches or `publish`.
 
 ## Handling a Failed Release
 
-Do not force-push or move a tag that has already been pushed.
+A failed check never changes the version number. What to do depends on how far the run got.
 
-- **Preflight failed** (nothing published): fix the issue on `publish` and cut the next patch or
-  prerelease version with `yarn release`. The failed version number is not reused.
+### Preflight failed
+
+Preflight runs before anything is published, so the version has not shipped anywhere. Keep the
+version: delete the tag, fix the problem, and tag the same version again.
+
+1. Confirm nothing was published: in the workflow run, `deploy-prod` and `publish-npm` are
+   `skipped`, and `npm view @flashcatcloud/browser-rum@<version> version` prints nothing.
+2. Delete the tag on GitHub and locally:
+
+   ```bash
+   git push origin :refs/tags/v<version>
+   git tag -d v<version>
+   ```
+
+3. Fix the problem through a pull request to `publish`. `lerna.json` and the packages keep
+   `<version>`; update this version's section in `CHANGELOG.md` in the same pull request if the fix
+   changes what users see.
+4. Tag the fixed `publish` head with the same version and push the tag. Do not run `yarn release`
+   here: it would bump to the next version.
+
+   ```bash
+   git checkout publish
+   git pull --ff-only origin publish
+   git tag -a v<version> -m v<version>
+   git push origin v<version>
+   ```
+
+Anyone who fetched the deleted tag still has it locally, pointing at the old commit, and `git fetch`
+will not replace it. They update it with `git fetch origin --tags --force`.
+
+### A publishing job failed
+
+Once `publish-npm` has run, the version may be on npm, and npm never accepts the same version
+twice. Do not delete or move the tag.
+
 - **`deploy-prod`, `publish-npm` or `github-release` failed on an infrastructure error** (OSS, npm
   registry, GitHub API): re-run the failed jobs of that workflow run from the Actions page. Each job
   is safe to re-run: the CDN upload overwrites the same files, npm publish only publishes what is
   not published yet, and the Release step edits the Release when it already exists.
+- **The published code itself is wrong**: fix it on `publish` and release the next patch version
+  with `yarn release`.
 
 ## Fixing the Notes of a Published Release
 

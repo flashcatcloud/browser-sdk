@@ -34,4 +34,4 @@ Heading: `## vX.Y.Z` (for a prerelease, `## vX.Y.Z-beta.1`).
 
 ## Releasing
 
-See [RELEASE.md](RELEASE.md). In short: on `publish`, run `yarn release`, which bumps the version and pushes the `vX.Y.Z` tag; the tag triggers `.github/workflows/deploy-auto.yml` (CDN, npm, then the GitHub Release). A prerelease version gets a GitHub Release marked as a prerelease, never as the latest release.
+See [RELEASE.md](RELEASE.md). In short: on `publish`, run `yarn release`, which bumps the version and pushes the `vX.Y.Z` tag; the tag triggers `.github/workflows/deploy-auto.yml` (CDN, npm, then the GitHub Release). A prerelease version gets a GitHub Release marked as a prerelease, never as the latest release. A failed preflight never changes the version: delete the tag, fix on `publish`, and tag the same version again (see RELEASE.md, Handling a Failed Release).
