@@ -1,4 +1,3 @@
-const fs = require('fs')
 const { browserSdkVersion } = require('../lib/browserSdkVersion')
 const { printLog, runMain } = require('../lib/executionUtils')
 const { command } = require('../lib/command')
@@ -24,19 +23,14 @@ if (require.main === module) {
   runMain(() => {
     printLog('Building the project')
     command`yarn build`.withEnvironment({ BUILD_MODE: 'release' }).run()
-    if (!process.env.NPM_TOKEN) {
-      throw new Error('NPM_TOKEN is not set')
-    }
     const distTag = getDistTag(browserSdkVersion)
     const distTagArgs = distTag ? ['--dist-tag', distTag] : []
 
     printLog(
       distTag ? `Publishing ${browserSdkVersion} under dist-tag "${distTag}"` : `Publishing ${browserSdkVersion}`
     )
-    fs.writeFileSync('.npmrc', `//registry.npmjs.org/:_authToken=${process.env.NPM_TOKEN}`)
-    command`yarn lerna publish from-package --yes ${distTagArgs}`
-      .withEnvironment({ NPM_TOKEN: process.env.NPM_TOKEN })
-      .run()
+    // No token here: lerna authenticates each package through npm Trusted Publishing (GitHub OIDC).
+    command`yarn lerna publish from-package --yes ${distTagArgs}`.run()
   })
 }
 
