@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# Two release runs at once (a re-pushed tag, or two versions tagged close together) would race on
+# the CDN `latest` directory; queue them instead.
+concurrency:
+  group: deploy-release
+  cancel-in-progress: false
+
 # No job here asks for `fetch-tags`. This workflow is triggered *by* the tag, so the tag is the ref
 # being checked out and is already present for `check-release.js`. Asking for `fetch-tags` makes
 # checkout fetch both the commit and the tag into the same `refs/tags/*`, which git refuses.
