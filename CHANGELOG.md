@@ -20,6 +20,10 @@
 
 ## v0.7.1
 
+**Public Changes:**
+
+- 🐛 [RUM] stop resending events that were already delivered. Since v0.7.0, leaving a page through a link (when the page enters the back/forward cache), or while a `keepalive` request was still in flight, could leave a copy of delivered events behind, and the next page sent them again. Events from pages that crash or are killed are still recovered as before. [RUM] [RUM-REACT] [RUM-SLIM]
+
 **Internal Changes:**
 
 - Merge pull request #69 from flashcatcloud/feat/rum-backfill-keepalive-exit
@@ -28,6 +32,11 @@
 - feat(core): count a keepalive fetch in flight on page exit as received [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
 
 ## v0.7.0
+
+**Public Changes:**
+
+- ✨ [RUM] recover events lost when a page crashes or is killed. RUM events not yet sent, and requests waiting for a retry, are kept in IndexedDB (database `_fc_rum`) and sent by the next page of the same site and application, tagged `recovered:true`. Copies older than 7 days are dropped. Nothing changes where IndexedDB is unavailable, and withdrawing tracking consent deletes the stored copies. [RUM] [RUM-REACT] [RUM-SLIM]
+- ✨ [RUM] add the session and view to browser crash reports. In browsers that support `window.crashReport` (Chromium 145+), the SDK writes `session_id`, `view_id`, `view_name`, `version`, `service`, `usr_id` and `usr_anonymous_id` into it, and the browser includes them in `body.crash_report_api` of the crash report sent to the endpoint declared by the page's `Reporting-Endpoints` header. Other browsers are not affected. [RUM] [RUM-REACT] [RUM-SLIM]
 
 **Internal Changes:**
 
