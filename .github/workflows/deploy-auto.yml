@@ -155,7 +155,7 @@ jobs:
           fi
 
   notify-success:
-    needs: publish-npm
+    needs: github-release
     runs-on: ubuntu-latest
     if: success()
     steps:
@@ -193,7 +193,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
   notify-failure:
-    needs: [preflight, deploy-prod, publish-npm]
+    needs: [preflight, deploy-prod, publish-npm, github-release]
     runs-on: ubuntu-latest
     if: failure()
     steps:

@@ -23,10 +23,16 @@ yarn release
    `0.7.0-rc.1`).
 2. Updates `CHANGELOG.md` and opens it in your editor (`git var GIT_EDITOR`, `$VISUAL`, or `$EDITOR`).
    The generated entries all go under `**Internal Changes:**`; write the customer-facing notes under
-   `**Public Changes:**`. Only the Public part becomes the GitHub Release body, and the pipeline fails
-   before anything is published if it is empty.
+   `**Public Changes:**`. Only the Public part becomes the GitHub Release body.
+   After the editor closes, the Public part is checked with the same script CI uses
+   (`.github/scripts/extract-release-notes.sh`). If it is empty, `yarn release` stops before the
+   commit and the tag. Run `git checkout HEAD -- .` to drop the half-done version bump, then run
+   `yarn release` again and write the notes when the editor opens.
 3. Updates package versions, peer dependencies, `lerna.json`, and lockfiles.
 4. Commits the version bump, creates the `v<version>` tag, and pushes both to `origin`.
+
+Lerna only bumps, commits, tags and pushes. It does not publish to npm and does not create the
+GitHub Release; the tag pipeline below does both.
 
 ## What the Pipeline Does
 
@@ -50,7 +56,8 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
 4. **GitHub Release (`github-release`)**: after npm publish succeeds, creates (or updates) the
    `v<version>` GitHub Release with the Public section of `CHANGELOG.md` as its body. Prereleases are
    marked as prereleases and never become the latest release.
-5. **Notifications**: sends success or failure status notifications when the workflow completes.
+5. **Notifications**: sends the DingTalk success notification only after the GitHub Release is
+   published, and the failure notification when any of the jobs above fails.
 
 ## Post-Release Verification
 
@@ -82,5 +89,28 @@ into feature branches or `publish`.
 
 ## Handling a Failed Release
 
-Do not force-push or move a tag that has already been pushed. Fix the issue on `publish` and cut the
-next patch or prerelease version with `yarn release`.
+Do not force-push or move a tag that has already been pushed.
+
+- **Preflight failed** (nothing published): fix the issue on `publish` and cut the next patch or
+  prerelease version with `yarn release`. The failed version number is not reused.
+- **`deploy-prod`, `publish-npm` or `github-release` failed on an infrastructure error** (OSS, npm
+  registry, GitHub API): re-run the failed jobs of that workflow run from the Actions page. Each job
+  is safe to re-run: the CDN upload overwrites the same files, npm publish only publishes what is
+  not published yet, and the Release step edits the Release when it already exists.
+
+## Fixing the Notes of a Published Release
+
+The GitHub Release body is copied from `CHANGELOG.md` when the tag pipeline runs. To fix it later,
+correct the version's section in `CHANGELOG.md` through a pull request to `publish`, then update
+the Release from that file. Do not re-run the tag pipeline for this: it would upload to the CDN and
+run npm publish again.
+
+```bash
+VERSION=<version>   # without the leading v
+bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" \
+  --level 2 --output /tmp/release-notes.md --public-only
+gh release edit "v$VERSION" --notes-file /tmp/release-notes.md   # or `gh release create "v$VERSION" --title "v$VERSION" --verify-tag --notes-file ...` when it has none
+```
+
+Tags up to `v0.7.1` were released before the pipeline created GitHub Releases, so they have no
+Release.

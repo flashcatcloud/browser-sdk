@@ -93,6 +93,15 @@ cmd_release () {
 
 cmd_version () {
   node ./scripts/release/generate-changelog
+  # lerna pushes the tag right after this hook, and a pushed tag cannot be moved. Checking the
+  # notes here with the same script CI uses stops an empty Public section before the tag exists,
+  # instead of burning the version number in CI preflight.
+  local notes
+  notes="$(mktemp)"
+  bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md \
+    --version "$(node -p "require('./lerna.json').version")" --level 2 --output "$notes" --public-only \
+    || fail 'write the **Public Changes:** of this version in CHANGELOG.md, then run `git checkout -- .` and `yarn release` again'
+  rm -f "$notes"
   node ./scripts/release/update-peer-dependency-versions.js
   # Lerna writes `lerna.json` without a trailing newline, which would fail `yarn format` in CI.
   yarn run prettier --write lerna.json
