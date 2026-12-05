@@ -1,7 +1,7 @@
-import type { Context, ContextManager } from '@flashcatcloud/browser-core'
+import type { ContextManager } from '@flashcatcloud/browser-core'
 import { createContextManager } from '@flashcatcloud/browser-core'
 import { registerCleanupTask } from '@flashcatcloud/browser-core/test'
-import type { RumEvent } from '../rumEvent.types'
+import type { AssembledRumEvent } from '../rawRumEvent.types'
 import { LifeCycle, LifeCycleEventType } from './lifeCycle'
 import { CRASH_REPORT_BUFFER_BYTES, startCrashReportContext } from './crashReportContext'
 import { STUB_SESSION_ID } from './rumSessionManager'
@@ -83,7 +83,7 @@ describe('startCrashReportContext', () => {
       version: '1.2.3',
       service: 'shop',
       usr: 'usr' in overrides ? overrides.usr : { id: 'user-id', anonymous_id: 'device-id' },
-    } as unknown as RumEvent & Context)
+    } as unknown as AssembledRumEvent)
   }
 
   function flushPromises() {
@@ -168,7 +168,7 @@ describe('startCrashReportContext', () => {
         type: 'error',
         session: { id: 'other-session' },
         view: { id: 'other-view' },
-      } as unknown as RumEvent & Context)
+      } as unknown as AssembledRumEvent)
 
       expect(stored).toEqual({})
     })

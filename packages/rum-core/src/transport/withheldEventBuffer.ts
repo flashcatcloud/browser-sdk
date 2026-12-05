@@ -1,4 +1,4 @@
-import type { Context, RelativeTime, TimeoutId } from '@flashcatcloud/browser-core'
+import type { RelativeTime, TimeoutId } from '@flashcatcloud/browser-core'
 import {
   ONE_KIBI_BYTE,
   ONE_SECOND,
@@ -15,6 +15,7 @@ import { LifeCycleEventType } from '../domain/lifeCycle'
 import type { RumSessionManager } from '../domain/rumSessionManager'
 import { RumEventType } from '../rawRumEvent.types'
 import type { RumEvent } from '../rumEvent.types'
+import type { AssembledRumEvent } from '../rawRumEvent.types'
 
 /**
  * How much history a withheld buffer may span, on the event side and on the replay side alike: it is
@@ -65,7 +66,7 @@ const enum EvictionTier {
 }
 
 interface WithheldEvent {
-  event: RumEvent & Context
+  event: AssembledRumEvent
   viewId: string
   time: RelativeTime
   bytes: number
@@ -76,10 +77,10 @@ export function startWithheldEventBuffer(
   lifeCycle: LifeCycle,
   sessionManager: RumSessionManager,
   recorderApi: RecorderApi,
-  forward: (event: RumEvent & Context) => void
+  forward: (event: AssembledRumEvent) => void
 ) {
   /** Latest event per view, in insertion order. */
-  let views = new Map<string, RumEvent & Context>()
+  let views = new Map<string, AssembledRumEvent>()
   let details: WithheldEvent[] = []
   let bytes = 0
   let currentViewId: string | undefined
@@ -220,7 +221,7 @@ export function startWithheldEventBuffer(
   const pageMayExitSubscription = lifeCycle.subscribe(LifeCycleEventType.PAGE_MAY_EXIT, () => settleBuffer(false))
   const sessionExpireSubscription = lifeCycle.subscribe(LifeCycleEventType.SESSION_EXPIRED, () => settleBuffer(true))
 
-  function hold(event: RumEvent & Context) {
+  function hold(event: AssembledRumEvent) {
     if (event.type === RumEventType.VIEW) {
       // Upsert: a view event is cumulative, so the latest one supersedes the ones before it. This
       // mirrors what the batch already does with view events. The delete is deliberate - setting an
@@ -352,7 +353,7 @@ export function startWithheldEventBuffer(
     // Oldest first. A Map holds its entries in the order they were last updated, which for a burst
     // released all at once is not the order the views happened - and a session is built out of
     // whichever of its views arrives first, so that one has to be the earliest.
-    const orderedViews: Array<RumEvent & Context> = []
+    const orderedViews: AssembledRumEvent[] = []
     views.forEach((view) => orderedViews.push(view))
     orderedViews.sort((left, right) => left.date - right.date)
 
@@ -379,7 +380,7 @@ export function startWithheldEventBuffer(
    * a segment still held, since a dropped one rolls its stats back, so they are exactly what is
    * released alongside it.
    */
-  function forwardReleased(event: RumEvent & Context) {
+  function forwardReleased(event: AssembledRumEvent) {
     const stats = recorderApi.getReplayStats(event.view.id)
     if (event.session && stats && stats.records_count > 0) {
       ;(event.session as { has_replay?: boolean }).has_replay = true

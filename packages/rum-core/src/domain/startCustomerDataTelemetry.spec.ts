@@ -4,7 +4,7 @@ import type { Clock } from '@flashcatcloud/browser-core/test'
 import { mockClock } from '@flashcatcloud/browser-core/test'
 import { mockRumConfiguration } from '../../test'
 import { RumEventType } from '../rawRumEvent.types'
-import type { RumEvent } from '../rumEvent.types'
+import type { AssembledRumEvent } from '../rawRumEvent.types'
 import { LifeCycle, LifeCycleEventType } from './lifeCycle'
 import { MEASURES_PERIOD_DURATION, startCustomerDataTelemetry } from './startCustomerDataTelemetry'
 import type { RumConfiguration } from './configuration'
@@ -15,7 +15,7 @@ describe('customerDataTelemetry', () => {
   let telemetryEvents: TelemetryEvent[]
   let fakeContextBytesCount: number
   let lifeCycle: LifeCycle
-  const viewEvent = { type: RumEventType.VIEW } as RumEvent & Context
+  const viewEvent = { type: RumEventType.VIEW } as AssembledRumEvent
 
   const config: Partial<RumConfiguration> = {
     telemetrySampleRate: 100,
