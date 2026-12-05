@@ -441,6 +441,73 @@ describe('rum session manager', () => {
       expect(getSessionState(SESSION_STORE_KEY)[RUM_SESSION_KEY]).toBe(RumTrackingType.TRACKED_WITH_SESSION_REPLAY)
     })
 
+    describe('reaching back into the session from the callback', () => {
+      // The callback runs inside the session store operation that is creating the session, so
+      // anything it does to the session lands in the middle of that operation.
+      function startWithReentrantCallback(
+        reenter: (manager: ReturnType<typeof startRumSessionManagerWithDefaults>) => void
+      ) {
+        let armed = false
+        const beforeSampling = jasmine.createSpy('beforeSampling').and.callFake(() => {
+          if (armed) {
+            reenter(manager)
+          }
+          return undefined
+        })
+        // Only read once armed, after the start below has assigned it.
+        const manager = startRumSessionManagerWithDefaults({
+          configuration: { sessionSampleRate: 100, beforeSampling },
+        })
+        manager.expire()
+        clock.tick(STORAGE_POLL_DELAY)
+        beforeSampling.calls.reset()
+        armed = true
+        return { manager, beforeSampling }
+      }
+
+      it('is not re-entered when it ends the session it is drawing', () => {
+        let ended = false
+        const { manager, beforeSampling } = startWithReentrantCallback((m) => {
+          if (!ended) {
+            ended = true
+            m.expire()
+          }
+        })
+
+        document.dispatchEvent(createNewEvent(DOM_EVENT.CLICK))
+
+        expect(beforeSampling).toHaveBeenCalledTimes(1)
+        expect(manager.findTrackedSession()).toBeUndefined()
+      })
+
+      it('is called again on every lock retry while it keeps ending the session, up to the lock limit', () => {
+        if (!isChromium()) {
+          pending('requires a cookie store lock')
+        }
+        // Ending the session clears the cookie, lock included, so the store sees its lock corrupted
+        // and retries the whole operation, callback and all, until it gives up.
+        const STORE_LOCK_MAX_TRIES = 100
+        const { manager, beforeSampling } = startWithReentrantCallback((m) => m.expire())
+
+        document.dispatchEvent(createNewEvent(DOM_EVENT.CLICK))
+        clock.tick(STORAGE_POLL_DELAY * 2)
+
+        expect(beforeSampling).toHaveBeenCalledTimes(STORE_LOCK_MAX_TRIES)
+        expect(manager.findTrackedSession()).toBeUndefined()
+      })
+
+      it('finds no current session while it runs, and does not disturb the draw by looking', () => {
+        const seen: Array<string | undefined> = []
+        const { manager, beforeSampling } = startWithReentrantCallback((m) => seen.push(m.findTrackedSession()?.id))
+
+        document.dispatchEvent(createNewEvent(DOM_EVENT.CLICK))
+
+        expect(beforeSampling).toHaveBeenCalledTimes(1)
+        expect(seen).toEqual([undefined])
+        expect(manager.findTrackedSession()).toBeDefined()
+      })
+    })
+
     it('is not consulted for a session already under way', () => {
       setCookie(SESSION_STORE_KEY, `id=abcdef&rum=1&created=${Date.now()}&expire=${Date.now() + DURATION}`, DURATION)
       const beforeSampling = jasmine.createSpy('beforeSampling')
