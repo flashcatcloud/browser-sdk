@@ -5,7 +5,7 @@ import { mockClock, registerCleanupTask } from '@flashcatcloud/browser-core/test
 import { createRumSessionManagerMock, noopRecorderApi } from '../../test'
 import type { RecorderApi } from '../boot/rumPublicApi'
 import { RumEventType } from '../rawRumEvent.types'
-import type { RumEvent } from '../rumEvent.types'
+import type { AssembledRumEvent } from '../rawRumEvent.types'
 import { LifeCycle, LifeCycleEventType } from '../domain/lifeCycle'
 import {
   WITHHELD_BUFFER_BYTES_LIMIT,
@@ -21,7 +21,7 @@ describe('startWithheldEventBuffer', () => {
   let clock: Clock
   let lifeCycle: LifeCycle
   let sessionManager: ReturnType<typeof createRumSessionManagerMock>
-  let forwarded: Array<RumEvent & Context>
+  let forwarded: AssembledRumEvent[]
   let stopBuffer: () => void
   /** Records captured per view by the recorder, as its replay stats report them. */
   let recordsByView: { [viewId: string]: number }
@@ -34,7 +34,7 @@ describe('startWithheldEventBuffer', () => {
       session: {},
       ...(type === RumEventType.RESOURCE ? { resource: { status_code: 200 } } : {}),
       ...overrides,
-    } as unknown as RumEvent & Context
+    } as unknown as AssembledRumEvent
     lifeCycle.notify(LifeCycleEventType.RUM_EVENT_COLLECTED, event)
     return event
   }

@@ -8,8 +8,17 @@ import type {
   RawErrorCause,
   DefaultPrivacyLevel,
   Csp,
+  Context,
 } from '@flashcatcloud/browser-core'
 import type { PageState } from './domain/contexts/pageStateHistory'
+import type {
+  RumActionEvent,
+  RumErrorEvent,
+  RumLongTaskEvent,
+  RumResourceEvent,
+  RumViewEvent,
+  RumVitalEvent,
+} from './rumEvent.types'
 
 export const enum RumEventType {
   ACTION = 'action',
@@ -19,6 +28,18 @@ export const enum RumEventType {
   RESOURCE = 'resource',
   VITAL = 'vital',
 }
+
+// The events this SDK assembles: the RUM schema also describes event types (e.g. `transition`,
+// `view_update`) that the browser SDK never produces.
+export type AssembledRumEvent = (
+  | RumViewEvent
+  | RumActionEvent
+  | RumResourceEvent
+  | RumErrorEvent
+  | RumVitalEvent
+  | RumLongTaskEvent
+) &
+  Context
 
 export const enum RumLongTaskEntryType {
   LONG_TASK = 'long-task',
@@ -168,11 +189,21 @@ export interface ViewPerformanceData {
     duration: ServerDuration
     timestamp?: ServerDuration
     target_selector?: string
+    sub_parts?: {
+      input_delay: ServerDuration
+      processing_duration: ServerDuration
+      presentation_delay: ServerDuration
+    }
   }
   lcp?: {
     timestamp: ServerDuration
     target_selector?: string
     resource_url?: string
+    sub_parts?: {
+      load_delay: ServerDuration
+      load_time: ServerDuration
+      render_delay: ServerDuration
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import type { Context, Duration } from '@flashcatcloud/browser-core'
+import type { Duration } from '@flashcatcloud/browser-core'
 import {
   addDuration,
   clocksNow,
@@ -11,7 +11,7 @@ import type { Clock } from '@flashcatcloud/browser-core/test'
 import { createNewEvent, mockClock } from '@flashcatcloud/browser-core/test'
 import { createFakeClick, createMutationRecord, mockRumConfiguration } from '../../../test'
 import { RumEventType, ActionType, FrustrationType } from '../../rawRumEvent.types'
-import type { RumEvent } from '../../rumEvent.types'
+import type { AssembledRumEvent } from '../../rawRumEvent.types'
 import { LifeCycle, LifeCycleEventType } from '../lifeCycle'
 import { PAGE_ACTIVITY_VALIDATION_DELAY } from '../waitPageActivityEnd'
 import type { RumConfiguration } from '../configuration'
@@ -175,7 +175,7 @@ describe('trackClickActions', () => {
     lifeCycle.notify(LifeCycleEventType.RUM_EVENT_COLLECTED, {
       type: RumEventType.RESOURCE,
       action: { id: 'unrelated-action-id' },
-    } as RumEvent & Context)
+    } as AssembledRumEvent)
 
     clock.tick(EXPIRE_DELAY)
 
@@ -497,7 +497,7 @@ describe('trackClickActions', () => {
   }
 
   function createFakeErrorEvent() {
-    return { type: RumEventType.ERROR, action: { id: findActionId() } } as RumEvent & Context
+    return { type: RumEventType.ERROR, action: { id: findActionId() } } as AssembledRumEvent
   }
 })
 
