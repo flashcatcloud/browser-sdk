@@ -5,7 +5,7 @@ import { collectAndValidateRawRumEvents, mockPageStateHistory } from '../../../t
 import type { RawRumEvent, RawRumVitalEvent } from '../../rawRumEvent.types'
 import { VitalType, RumEventType } from '../../rawRumEvent.types'
 import type { RawRumEventCollectedData } from '../lifeCycle'
-import { LifeCycle } from '../lifeCycle'
+import { LifeCycle, LifeCycleEventType } from '../lifeCycle'
 import { startDurationVital, stopDurationVital, startVitalCollection, createCustomVitalsState } from './vitalCollection'
 
 const pageStateHistory = mockPageStateHistory()
@@ -248,5 +248,90 @@ describe('vitalCollection', () => {
         expect(rawRumEvents[0].customerContext).toEqual({ foo: 'bar' })
       })
     })
+  })
+})
+
+// The pinned rum-events-format schema predates the operation step vital, so these events are
+// asserted field by field instead of going through collectAndValidateRawRumEvents.
+describe('vitalCollection operation step', () => {
+  let lifeCycle: LifeCycle
+  let rawRumEvents: Array<RawRumEventCollectedData<RawRumVitalEvent>>
+  let vitalCollection: ReturnType<typeof startVitalCollection>
+
+  beforeEach(() => {
+    const clock = mockClock()
+    registerCleanupTask(() => clock.cleanup())
+    lifeCycle = new LifeCycle()
+    rawRumEvents = []
+    lifeCycle.subscribe(LifeCycleEventType.RAW_RUM_EVENT_COLLECTED, (data) =>
+      rawRumEvents.push(data as RawRumEventCollectedData<RawRumVitalEvent>)
+    )
+    vitalCollection = startVitalCollection(lifeCycle, pageStateHistory, createCustomVitalsState())
+  })
+
+  it('should collect a start step', () => {
+    vitalCollection.addOperationStepVital('checkout', 'start')
+
+    expect(rawRumEvents.length).toBe(1)
+    expect(rawRumEvents[0].startTime).toEqual(jasmine.any(Number))
+    expect(rawRumEvents[0].duration).toBeUndefined()
+    expect(rawRumEvents[0].rawRumEvent).toEqual({
+      date: jasmine.any(Number),
+      vital: {
+        id: jasmine.any(String),
+        type: VitalType.OPERATION_STEP,
+        name: 'checkout',
+        description: undefined,
+        step_type: 'start',
+        operation_key: undefined,
+        failure_reason: undefined,
+      },
+      type: RumEventType.VITAL,
+    })
+    expect(rawRumEvents[0].domainContext).toEqual({})
+  })
+
+  it('should collect a failed end step with its options', () => {
+    vitalCollection.addOperationStepVital(
+      'checkout',
+      'end',
+      { operationKey: 'cart-1', context: { foo: 'bar' }, description: 'baz' },
+      'error'
+    )
+
+    const { vital } = rawRumEvents[0].rawRumEvent
+    expect(vital).toEqual(
+      jasmine.objectContaining({
+        type: VitalType.OPERATION_STEP,
+        name: 'checkout',
+        description: 'baz',
+        step_type: 'end',
+        operation_key: 'cart-1',
+        failure_reason: 'error',
+      })
+    )
+    expect(vital.duration).toBeUndefined()
+    expect(rawRumEvents[0].rawRumEvent._dd).toBeUndefined()
+    expect(rawRumEvents[0].customerContext).toEqual({ foo: 'bar' })
+  })
+
+  it('should not set a failure reason on a successful end step', () => {
+    vitalCollection.addOperationStepVital('checkout', 'end')
+
+    expect(rawRumEvents[0].rawRumEvent.vital.step_type).toBe('end')
+    expect(rawRumEvents[0].rawRumEvent.vital.failure_reason).toBeUndefined()
+  })
+
+  it('should generate a distinct id for each step', () => {
+    vitalCollection.addOperationStepVital('checkout', 'start')
+    vitalCollection.addOperationStepVital('checkout', 'end')
+
+    expect(rawRumEvents[0].rawRumEvent.vital.id).not.toBe(rawRumEvents[1].rawRumEvent.vital.id)
+  })
+
+  it('should expose the handling stack in the domain context', () => {
+    vitalCollection.addOperationStepVital('checkout', 'start', { handlingStack: 'Error\n    at foo\n    at bar' })
+
+    expect(rawRumEvents[0].domainContext).toEqual({ handlingStack: 'Error\n    at foo\n    at bar' })
   })
 })

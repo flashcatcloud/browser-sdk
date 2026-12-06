@@ -314,7 +314,10 @@ export interface RawRumVitalEvent {
     name: string
     type: VitalType
     description?: string
-    duration: number
+    duration?: number
+    step_type?: 'start' | 'end'
+    operation_key?: string
+    failure_reason?: 'error' | 'abandoned' | 'other'
   }
   _dd?: {
     vital: {
@@ -325,6 +328,7 @@ export interface RawRumVitalEvent {
 
 export const enum VitalType {
   DURATION = 'duration',
+  OPERATION_STEP = 'operation_step',
 }
 
 export type RawRumEvent =

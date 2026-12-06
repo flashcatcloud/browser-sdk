@@ -29,6 +29,7 @@ const noopStartRum = (): ReturnType<StartRum> => ({
   startDurationVital: () => ({}) as DurationVitalReference,
   stopDurationVital: () => undefined,
   addDurationVital: () => undefined,
+  addOperationStepVital: () => undefined,
   stop: () => undefined,
   globalContext: {} as any,
   userContext: {} as any,
@@ -791,6 +792,91 @@ describe('rum public api', () => {
         context: { foo: 'bar' },
         description: 'description-value',
         type: VitalType.DURATION,
+      })
+    })
+  })
+
+  describe('feature operations', () => {
+    let addOperationStepVitalSpy: jasmine.Spy
+    let displayWarnSpy: jasmine.Spy
+    let rumPublicApi: RumPublicApi
+
+    beforeEach(() => {
+      addOperationStepVitalSpy = jasmine.createSpy()
+      displayWarnSpy = spyOn(display, 'warn')
+      rumPublicApi = makeRumPublicApi(
+        () => ({ ...noopStartRum(), addOperationStepVital: addOperationStepVitalSpy }),
+        noopRecorderApi,
+        noopProfilerApi
+      )
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+    })
+
+    it('startFeatureOperation should add a start step with the caller stack', () => {
+      rumPublicApi.startFeatureOperation('foo', { operationKey: 'key', context: { a: 1 }, description: 'desc' })
+      expect(addOperationStepVitalSpy).toHaveBeenCalledOnceWith(
+        'foo',
+        'start',
+        { operationKey: 'key', context: { a: 1 }, description: 'desc', handlingStack: jasmine.any(String) },
+        undefined
+      )
+    })
+
+    it('succeedFeatureOperation should add an end step without failure reason', () => {
+      rumPublicApi.succeedFeatureOperation('foo', { operationKey: 'key' })
+      expect(addOperationStepVitalSpy).toHaveBeenCalledOnceWith(
+        'foo',
+        'end',
+        { operationKey: 'key', context: undefined, description: undefined, handlingStack: undefined },
+        undefined
+      )
+    })
+
+    it('failFeatureOperation should add an end step with the failure reason', () => {
+      rumPublicApi.failFeatureOperation('foo', 'abandoned', { operationKey: 'key' })
+      expect(addOperationStepVitalSpy).toHaveBeenCalledOnceWith(
+        'foo',
+        'end',
+        { operationKey: 'key', context: undefined, description: undefined, handlingStack: undefined },
+        'abandoned'
+      )
+    })
+
+    it('should buffer steps added before init', () => {
+      const startRumSpy = jasmine.createSpy().and.callFake(() => ({
+        ...noopStartRum(),
+        addOperationStepVital: addOperationStepVitalSpy,
+      }))
+      const notStartedApi = makeRumPublicApi(startRumSpy, noopRecorderApi, noopProfilerApi)
+      notStartedApi.startFeatureOperation('foo')
+      expect(addOperationStepVitalSpy).not.toHaveBeenCalled()
+
+      notStartedApi.init(DEFAULT_INIT_CONFIGURATION)
+      expect(addOperationStepVitalSpy).toHaveBeenCalledOnceWith('foo', 'start', jasmine.any(Object), undefined)
+    })
+    ;[
+      { title: 'an empty name', call: (api: RumPublicApi) => api.startFeatureOperation('') },
+      { title: 'a blank name', call: (api: RumPublicApi) => api.succeedFeatureOperation('  ') },
+      { title: 'a non string name', call: (api: RumPublicApi) => api.startFeatureOperation(undefined as any) },
+      {
+        title: 'a blank operation key',
+        call: (api: RumPublicApi) => api.startFeatureOperation('foo', { operationKey: ' ' }),
+      },
+      {
+        title: 'a missing failure reason',
+        call: (api: RumPublicApi) => (api.failFeatureOperation as (name: string) => void)('foo'),
+      },
+      {
+        title: 'an unknown failure reason',
+        call: (api: RumPublicApi) => api.failFeatureOperation('foo', 'timeout' as any),
+      },
+    ].forEach(({ title, call }) => {
+      it(`should warn and not send anything for ${title}`, () => {
+        call(rumPublicApi)
+        expect(addOperationStepVitalSpy).not.toHaveBeenCalled()
+        expect(displayWarnSpy).toHaveBeenCalledOnceWith(
+          jasmine.stringMatching(/^Feature operation .* won't be sent\.$/)
+        )
       })
     })
   })

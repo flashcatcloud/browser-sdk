@@ -24,6 +24,7 @@ import {
   callMonitored,
   createHandlingStack,
   sanitize,
+  display,
   createIdentityEncoder,
   displayAlreadyInitializedError,
   createTrackingConsentState,
@@ -39,7 +40,7 @@ import { ActionType, VitalType } from '../rawRumEvent.types'
 import type { RumConfiguration, RumInitConfiguration } from '../domain/configuration'
 import type { ViewOptions } from '../domain/view/trackViews'
 import type { InternalContext } from '../domain/contexts/internalContext'
-import type { DurationVitalReference } from '../domain/vital/vitalCollection'
+import type { DurationVitalReference, FailureReason, FeatureOperationOptions } from '../domain/vital/vitalCollection'
 import { createCustomVitalsState } from '../domain/vital/vitalCollection'
 import { callPluginsMethod } from '../domain/plugins'
 import { createPreStartStrategy } from './preStartRum'
@@ -383,6 +384,50 @@ export interface RumPublicApi extends PublicApi {
     nameOrRef: string | DurationVitalReference,
     options?: { context?: object; description?: string }
   ) => void
+
+  /**
+   * Start a feature operation.
+   *
+   * Call {@link succeedFeatureOperation} or {@link failFeatureOperation} with the same name (and optional
+   * `operationKey`) to send a RUM vital event marking the end of the operation.
+   *
+   * @param name Name of the operation
+   * @param options.operationKey Key distinguishing several operations of the same name running in parallel
+   * @param options.context Custom context attached to the vital
+   * @param options.description Description of the vital
+   * @example
+   * ```ts
+   * FC_RUM.startFeatureOperation('checkout')
+   * // ... perform the operation
+   * FC_RUM.succeedFeatureOperation('checkout')
+   * ```
+   */
+  startFeatureOperation: (name: string, options?: FeatureOperationOptions) => void
+
+  /**
+   * Mark a feature operation as successful.
+   *
+   * Sends a RUM vital event marking the end of the operation started with {@link startFeatureOperation}.
+   *
+   * @param name Name of the operation
+   * @param options.operationKey Key distinguishing several operations of the same name running in parallel
+   * @param options.context Custom context attached to the vital
+   * @param options.description Description of the vital
+   */
+  succeedFeatureOperation: (name: string, options?: FeatureOperationOptions) => void
+
+  /**
+   * Mark a feature operation as failed.
+   *
+   * Sends a RUM vital event marking the end of the operation started with {@link startFeatureOperation}.
+   *
+   * @param name Name of the operation
+   * @param failureReason Reason for the failure: 'error', 'abandoned' or 'other'
+   * @param options.operationKey Key distinguishing several operations of the same name running in parallel
+   * @param options.context Custom context attached to the vital
+   * @param options.description Description of the vital
+   */
+  failFeatureOperation: (name: string, failureReason: FailureReason, options?: FeatureOperationOptions) => void
 }
 
 export interface RecorderApi {
@@ -449,6 +494,7 @@ export interface Strategy {
   startDurationVital: StartRumResult['startDurationVital']
   stopDurationVital: StartRumResult['stopDurationVital']
   addDurationVital: StartRumResult['addDurationVital']
+  addOperationStepVital: StartRumResult['addOperationStepVital']
 }
 
 export function makeRumPublicApi(
@@ -520,6 +566,32 @@ export function makeRumPublicApi(
       addTelemetryUsage({ feature: usage } as RawTelemetryUsage)
       return (strategy[contextName][methodName] as (...args: unknown[]) => unknown)(...args)
     }) as ContextManager[MethodName]
+  }
+
+  function addOperationStepVital(
+    name: string,
+    stepType: 'start' | 'end',
+    options: FeatureOperationOptions | undefined,
+    failureReason?: FailureReason,
+    handlingStack?: string
+  ) {
+    const operationKey = options && options.operationKey
+    const invalidArgument = findInvalidFeatureOperationArgument(name, operationKey)
+    if (invalidArgument) {
+      warnInvalidFeatureOperation(invalidArgument)
+      return
+    }
+    strategy.addOperationStepVital(
+      sanitize(name)!,
+      stepType,
+      {
+        operationKey: sanitize(operationKey) as string | undefined,
+        context: sanitize(options && options.context) as Context,
+        description: sanitize(options && options.description) as string | undefined,
+        handlingStack,
+      },
+      failureReason
+    )
   }
 
   const rumPublicApi: RumPublicApi = makePublicApi<RumPublicApi>({
@@ -708,9 +780,46 @@ export function makeRumPublicApi(
         description: sanitize(options && options.description) as string | undefined,
       })
     }),
+
+    startFeatureOperation: (name, options) => {
+      // Captured outside of callMonitored so the stack points at the caller (source code context)
+      const handlingStack = createHandlingStack('vital')
+      callMonitored(() => addOperationStepVital(name, 'start', options, undefined, handlingStack))
+    },
+
+    succeedFeatureOperation: monitor((name, options) => addOperationStepVital(name, 'end', options)),
+
+    failFeatureOperation: monitor((name, failureReason, options) => {
+      if (FAILURE_REASONS.indexOf(failureReason) === -1) {
+        warnInvalidFeatureOperation(
+          `failure reason must be one of ${FAILURE_REASONS.join(', ')} but was ${JSON.stringify(failureReason)}`
+        )
+        return
+      }
+      addOperationStepVital(name, 'end', options, failureReason)
+    }),
   })
 
   return rumPublicApi
+}
+
+const FAILURE_REASONS: FailureReason[] = ['error', 'abandoned', 'other']
+
+function findInvalidFeatureOperationArgument(name: unknown, operationKey: unknown) {
+  if (!isNonBlankString(name)) {
+    return `name cannot be an empty or blank string but was ${JSON.stringify(name)}`
+  }
+  if (operationKey !== undefined && !isNonBlankString(operationKey)) {
+    return `key cannot be an empty or blank string but was ${JSON.stringify(operationKey)}`
+  }
+}
+
+function warnInvalidFeatureOperation(reason: string) {
+  display.warn(`Feature operation ${reason}. Vital event won't be sent.`)
+}
+
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
 }
 
 function createPostStartStrategy(preStartStrategy: Strategy, startRumResult: StartRumResult): Strategy {

@@ -27,6 +27,9 @@ export type {
   RumXhrResourceEventDomainContext,
   RumOtherResourceEventDomainContext,
   RumLongTaskEventDomainContext,
+  // Feature operations
+  FeatureOperationOptions,
+  FailureReason,
 } from '@flashcatcloud/browser-rum-core'
 export { DefaultPrivacyLevel } from '@flashcatcloud/browser-core'
 
