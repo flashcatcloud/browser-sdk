@@ -479,6 +479,8 @@ describe('preStartRum', () => {
         interceptRequests().withMockXhr((xhr) => requests.push(xhr))
         clock = mockClock()
         registerCleanupTask(clock.cleanup)
+        // Ends a wait the test left running, so that its page exit listeners do not outlive it.
+        registerCleanupTask(() => clock.tick(REMOTE_CONFIGURATION_WAIT))
         const storeKey = buildRemoteConfigSetup(REMOTE_INIT_CONFIGURATION)!.storeKey
         registerCleanupTask(() => localStorage.removeItem(storeKey))
       })
@@ -814,6 +816,9 @@ describe('preStartRum', () => {
       // If they were merged into the init configuration instead, anything in it — the client
       // token, the site — could be rewritten from the far end of a request.
       interceptRequests().withMockXhr(noop)
+      const clock = mockClock()
+      registerCleanupTask(clock.cleanup)
+      registerCleanupTask(() => clock.tick(REMOTE_CONFIGURATION_WAIT))
       const initConfiguration = { ...DEFAULT_INIT_CONFIGURATION, remoteConfigurationEnabled: true }
       const strategy = createPreStartStrategy(
         {},

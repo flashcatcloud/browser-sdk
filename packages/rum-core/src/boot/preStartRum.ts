@@ -174,9 +174,11 @@ export function createPreStartStrategy(
    * wait too: the retry it schedules is seconds away, and the start has already waited for one.
    * Answers how to give up on the wait without starting.
    *
-   * The page starting to leave ends the wait as well: what was buffered so far — errors and
-   * requests before the start — only reaches the intake once RUM is started. Started on
-   * `beforeunload`, its batch goes out when the page turns hidden right after.
+   * The page possibly leaving (`beforeunload`, hidden, frozen) ends the wait as well: what was
+   * buffered so far — errors and requests before the start — only reaches the intake once RUM is
+   * started. Started on `beforeunload`, its batch goes out when the page turns hidden right after;
+   * started on hidden or frozen, at the next exit or flush. A page merely hidden within the wait
+   * therefore draws its session on the init values, as one whose answer came too late.
    */
   function waitForFirstAnswer({ answerObservable }: RemoteConfiguration, configuration: RumConfiguration) {
     const waitStart = relativeNow()
