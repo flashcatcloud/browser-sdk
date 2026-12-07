@@ -13,6 +13,7 @@ import {
 } from '@flashcatcloud/browser-core'
 import type { Clock, MockXhr } from '@flashcatcloud/browser-core/test'
 import {
+  createNewEvent,
   interceptRequests,
   mockClock,
   mockEventBridge,
@@ -570,6 +571,20 @@ describe('preStartRum', () => {
           PUBLIC_API
         )
 
+        expect(doStartRumSpy).toHaveBeenCalledTimes(1)
+      })
+
+      it('stops waiting when the page starts to leave, so that what came before it is sent', () => {
+        initWithRemoteConfiguration()
+
+        clock.tick(200)
+        window.dispatchEvent(createNewEvent('beforeunload'))
+
+        expect(doStartRumSpy).toHaveBeenCalledTimes(1)
+        expect(doStartRumSpy.calls.mostRecent().args[4]).toBe(200 as Duration)
+
+        window.dispatchEvent(createNewEvent('beforeunload'))
+        clock.tick(REMOTE_CONFIGURATION_WAIT)
         expect(doStartRumSpy).toHaveBeenCalledTimes(1)
       })
 

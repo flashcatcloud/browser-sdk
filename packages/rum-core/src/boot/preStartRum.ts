@@ -22,6 +22,7 @@ import {
   setTimeout,
   clearTimeout,
   elapsed,
+  createPageMayExitObservable,
   relativeNow,
 } from '@flashcatcloud/browser-core'
 import {
@@ -127,7 +128,7 @@ export function createPreStartStrategy(
         if (remoteConfiguration && shouldWait) {
           // Subscribed before the request goes out: an attempt that fails before anything is sent
           // is answered on the spot, and then the wait ends — and RUM starts — inside `refresh()`.
-          cancelWait = waitForFirstAnswer(remoteConfiguration)
+          cancelWait = waitForFirstAnswer(remoteConfiguration, cachedConfiguration)
           remoteConfiguration.refresh()
           return
         }
@@ -172,14 +173,20 @@ export function createPreStartStrategy(
    * start again. An answer that stored nothing — a failed request, a refused response — ends the
    * wait too: the retry it schedules is seconds away, and the start has already waited for one.
    * Answers how to give up on the wait without starting.
+   *
+   * The page starting to leave ends the wait as well: what was buffered so far — errors and
+   * requests before the start — only reaches the intake once RUM is started. Started on
+   * `beforeunload`, its batch goes out when the page turns hidden right after.
    */
-  function waitForFirstAnswer({ answerObservable }: RemoteConfiguration) {
+  function waitForFirstAnswer({ answerObservable }: RemoteConfiguration, configuration: RumConfiguration) {
     const waitStart = relativeNow()
     const answerSubscription = answerObservable.subscribe(endWait)
+    const pageMayExitSubscription = createPageMayExitObservable(configuration).subscribe(endWait)
     const timeoutId = setTimeout(endWait, REMOTE_CONFIGURATION_WAIT)
 
     function cancel() {
       answerSubscription.unsubscribe()
+      pageMayExitSubscription.unsubscribe()
       clearTimeout(timeoutId)
       cancelWait = undefined
     }
