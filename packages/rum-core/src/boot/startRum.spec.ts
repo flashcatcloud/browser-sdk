@@ -1,4 +1,4 @@
-import type { RawError, Duration, RelativeTime } from '@flashcatcloud/browser-core'
+import type { RawError, Duration, RelativeTime, BufferedData } from '@flashcatcloud/browser-core'
 import {
   Observable,
   stopSessionManager,
@@ -13,6 +13,7 @@ import {
   INTAKE_SITE_US1,
   SESSION_STORE_KEY,
   setCookie,
+  BufferedObservable,
 } from '@flashcatcloud/browser-core'
 import type { Clock, MockXhr } from '@flashcatcloud/browser-core/test'
 import {
@@ -374,6 +375,7 @@ describe('remote settings stored before the start', () => {
       createIdentityEncoder,
       createTrackingConsentState(TrackingConsent.GRANTED),
       createCustomVitalsState(),
+      new BufferedObservable<BufferedData>(100),
       remoteConfiguration
     )
     registerCleanupTask(startResult.stop)
@@ -411,7 +413,8 @@ describe('view events', () => {
       undefined,
       createIdentityEncoder,
       createTrackingConsentState(TrackingConsent.GRANTED),
-      createCustomVitalsState()
+      createCustomVitalsState(),
+      new BufferedObservable<BufferedData>(100)
     )
 
     stop = startResult.stop

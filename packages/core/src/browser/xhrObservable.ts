@@ -4,8 +4,6 @@ import { Observable } from '../tools/observable'
 import type { Duration, ClocksState } from '../tools/utils/timeUtils'
 import { elapsed, clocksNow, relativeNow } from '../tools/utils/timeUtils'
 import { normalizeUrl } from '../tools/utils/urlPolyfill'
-import { shallowClone } from '../tools/utils/objectUtils'
-import type { Configuration } from '../domain/configuration'
 import { addEventListener } from './addEventListener'
 
 export interface XhrOpenContext {
@@ -33,14 +31,14 @@ export type XhrContext = XhrOpenContext | XhrStartContext | XhrCompleteContext
 let xhrObservable: Observable<XhrContext> | undefined
 const xhrContexts = new WeakMap<XMLHttpRequest, XhrContext>()
 
-export function initXhrObservable(configuration: Configuration) {
+export function initXhrObservable(configuration: { allowUntrustedEvents?: boolean | undefined }) {
   if (!xhrObservable) {
     xhrObservable = createXhrObservable(configuration)
   }
   return xhrObservable
 }
 
-function createXhrObservable(configuration: Configuration) {
+function createXhrObservable(configuration: { allowUntrustedEvents?: boolean | undefined }) {
   return new Observable<XhrContext>((observable) => {
     const { stop: stopInstrumentingStart } = instrumentMethod(XMLHttpRequest.prototype, 'open', openXhr)
 
@@ -73,7 +71,7 @@ function openXhr({ target: xhr, parameters: [method, url] }: InstrumentedMethodC
 
 function sendXhr(
   { target: xhr, handlingStack }: InstrumentedMethodCall<XMLHttpRequest, 'send'>,
-  configuration: Configuration,
+  configuration: { allowUntrustedEvents?: boolean | undefined },
   observable: Observable<XhrContext>
 ) {
   const context = xhrContexts.get(xhr)
@@ -109,10 +107,9 @@ function sendXhr(
     hasBeenReported = true
 
     const completeContext = context as XhrCompleteContext
-    completeContext.state = 'complete'
     completeContext.duration = elapsed(startContext.startClocks.relative, relativeNow())
     completeContext.status = xhr.status
-    observable.notify(shallowClone(completeContext))
+    observable.notify({ ...completeContext, state: 'complete' })
   }
 
   const { stop: unsubscribeLoadEndListener } = addEventListener(configuration, xhr, 'loadend', onEnd)
@@ -125,4 +122,13 @@ function abortXhr({ target: xhr }: InstrumentedMethodCall<XMLHttpRequest, 'abort
   if (context) {
     context.isAborted = true
   }
+}
+
+/**
+ * Reset the XHR observable global state. This is useful for testing to ensure clean state between tests.
+ *
+ * @internal
+ */
+export function resetXhrObservable() {
+  xhrObservable = undefined
 }

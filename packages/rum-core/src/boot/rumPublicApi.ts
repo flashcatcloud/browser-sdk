@@ -29,6 +29,8 @@ import {
   createTrackingConsentState,
   timeStampToClocks,
   CustomerContextKey,
+  startBufferingData,
+  ConsoleApiName,
 } from '@flashcatcloud/browser-core'
 
 import type { LifeCycle } from '../domain/lifeCycle'
@@ -458,6 +460,8 @@ export function makeRumPublicApi(
   options: RumPublicApiOptions = {}
 ): RumPublicApi {
   const trackingConsentState = createTrackingConsentState()
+  // RUM only collects console errors
+  const bufferedData = startBufferingData([ConsoleApiName.error])
   const customVitalsState = createCustomVitalsState()
 
   let strategy = createPreStartStrategy(
@@ -475,6 +479,7 @@ export function makeRumPublicApi(
           : createIdentityEncoder,
         trackingConsentState,
         customVitalsState,
+        bufferedData.observable,
         remoteConfiguration,
         remoteConfigurationWait
       )

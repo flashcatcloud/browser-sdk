@@ -99,9 +99,7 @@ function afterSend(
   const context = startContext as unknown as FetchResolveContext
 
   function reportFetch(partialContext: Partial<FetchResolveContext>) {
-    context.state = 'resolve'
-    Object.assign(context, partialContext)
-    observable.notify(context)
+    observable.notify({ ...context, ...partialContext, state: 'resolve' })
   }
 
   responsePromise.then(

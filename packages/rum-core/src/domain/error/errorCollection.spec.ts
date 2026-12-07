@@ -1,14 +1,76 @@
-import type { RelativeTime, TimeStamp, ErrorWithCause } from '@flashcatcloud/browser-core'
-import { ErrorHandling, ErrorSource, NO_ERROR_STACK_PRESENT_MESSAGE } from '@flashcatcloud/browser-core'
-import { FAKE_CSP_VIOLATION_EVENT } from '@flashcatcloud/browser-core/test'
-import { collectAndValidateRawRumEvents } from '../../../test'
+import type { RelativeTime, TimeStamp, ErrorWithCause, BufferedData, RawError } from '@flashcatcloud/browser-core'
+import {
+  BufferedDataType,
+  BufferedObservable,
+  ConsoleApiName,
+  ErrorHandling,
+  ErrorSource,
+  NO_ERROR_STACK_PRESENT_MESSAGE,
+  clocksNow,
+} from '@flashcatcloud/browser-core'
+import { FAKE_CSP_VIOLATION_EVENT, waitNextMicrotask } from '@flashcatcloud/browser-core/test'
+import { collectAndValidateRawRumEvents, mockRumConfiguration } from '../../../test'
 import type { RawRumErrorEvent, RawRumEvent } from '../../rawRumEvent.types'
 import { RumEventType } from '../../rawRumEvent.types'
 import type { RawRumEventCollectedData } from '../lifeCycle'
 import { LifeCycle, LifeCycleEventType } from '../lifeCycle'
-import { doStartErrorCollection } from './errorCollection'
+import { doStartErrorCollection, startErrorCollection } from './errorCollection'
 
 describe('error collection', () => {
+  describe('startErrorCollection', () => {
+    function rawErrorWithMessage(message: string): RawError {
+      return {
+        startClocks: clocksNow(),
+        source: ErrorSource.SOURCE,
+        handling: ErrorHandling.UNHANDLED,
+        message,
+        type: 'Error',
+        stack: `Error: ${message}`,
+        causes: undefined,
+        fingerprint: undefined,
+      }
+    }
+
+    it('collects the runtime and console errors notified before it started', async () => {
+      const bufferedDataObservable = new BufferedObservable<BufferedData>(100)
+      bufferedDataObservable.notify({ type: BufferedDataType.RUNTIME_ERROR, data: rawErrorWithMessage('early') })
+      bufferedDataObservable.notify({
+        type: BufferedDataType.CONSOLE,
+        data: {
+          api: ConsoleApiName.error,
+          message: 'early console',
+          handlingStack: '',
+          error: { ...rawErrorWithMessage('early console'), source: ErrorSource.CONSOLE },
+        },
+      })
+
+      const lifeCycle = new LifeCycle()
+      const collected = collectAndValidateRawRumEvents(lifeCycle)
+      startErrorCollection(lifeCycle, mockRumConfiguration(), bufferedDataObservable)
+      await waitNextMicrotask()
+
+      expect(collected.map(({ rawRumEvent }) => (rawRumEvent as RawRumErrorEvent).error.message)).toEqual([
+        'early',
+        'early console',
+      ])
+    })
+
+    it('does not collect console logs other than errors', async () => {
+      const bufferedDataObservable = new BufferedObservable<BufferedData>(100)
+      bufferedDataObservable.notify({
+        type: BufferedDataType.CONSOLE,
+        data: { api: ConsoleApiName.log, message: 'log', handlingStack: '', error: undefined },
+      })
+
+      const lifeCycle = new LifeCycle()
+      const collected = collectAndValidateRawRumEvents(lifeCycle)
+      startErrorCollection(lifeCycle, mockRumConfiguration(), bufferedDataObservable)
+      await waitNextMicrotask()
+
+      expect(collected).toEqual([])
+    })
+  })
+
   let lifeCycle: LifeCycle
   let rawRumEvents: Array<RawRumEventCollectedData<RawRumEvent>> = []
   let addError: ReturnType<typeof doStartErrorCollection>['addError']
