@@ -13,7 +13,6 @@ import {
 } from '@flashcatcloud/browser-core'
 import type { Clock, MockXhr } from '@flashcatcloud/browser-core/test'
 import {
-  callbackAddsInstrumentation,
   interceptRequests,
   mockClock,
   mockEventBridge,
@@ -945,24 +944,6 @@ describe('preStartRum', () => {
     beforeEach(() => {
       trackingConsentState = createTrackingConsentState()
       strategy = createPreStartStrategy({}, trackingConsentState, createCustomVitalsState(), doStartRumSpy)
-    })
-
-    describe('basic methods instrumentation', () => {
-      it('should instrument fetch even if tracking consent is not granted', () => {
-        expect(
-          callbackAddsInstrumentation(() => {
-            strategy.init(
-              {
-                ...DEFAULT_INIT_CONFIGURATION,
-                trackingConsent: TrackingConsent.NOT_GRANTED,
-              },
-              PUBLIC_API
-            )
-          })
-            .toMethod(window, 'fetch')
-            .whenCalled()
-        ).toBeTrue()
-      })
     })
 
     it('does not start rum if tracking consent is not granted at init', () => {

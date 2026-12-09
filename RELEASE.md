@@ -5,7 +5,9 @@ the tag triggers `.github/workflows/deploy-auto.yml`.
 
 ## Prerequisites
 
-- A clean checkout on the latest `publish` branch (do not release from `main`).
+- A clean checkout on the latest `publish` branch. Every release, prereleases included, is cut from
+  `publish`: `yarn release` refuses any other branch, and the pipeline preflight refuses a tag whose
+  commit is not on `publish`, before anything is published.
 - Push permission to `origin` for branches and `v*` tags.
 
 ## Cutting a Release
@@ -22,14 +24,25 @@ yarn release
 1. Prompts for the next version — pick a full version (`0.7.0`) or a prerelease (`0.7.0-beta.1`,
    `0.7.0-rc.1`).
 2. Updates `CHANGELOG.md` and opens it in your editor (`git var GIT_EDITOR`, `$VISUAL`, or `$EDITOR`).
+   The generated entries all go under `**Internal Changes:**`; write the customer-facing notes under
+   `**Public Changes:**`. Only the Public part becomes the GitHub Release body.
+   After the editor closes, the Public part is checked with the same script CI uses
+   (`.github/scripts/extract-release-notes.sh`). If it is empty, `yarn release` stops before the
+   commit and the tag. Run `git checkout HEAD -- .` to drop the half-done version bump, then run
+   `yarn release` again and write the notes when the editor opens.
 3. Updates package versions, peer dependencies, `lerna.json`, and lockfiles.
 4. Commits the version bump, creates the `v<version>` tag, and pushes both to `origin`.
+
+Lerna only bumps, commits, tags and pushes. It does not publish to npm and does not create the
+GitHub Release; the tag pipeline below does both.
 
 ## What the Pipeline Does
 
 Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-auto.yml`):
 
-1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD`, runs `yarn format`,
+1. **Release preflight**: verifies the tag matches `lerna.json` and `HEAD` and points at a commit on
+   `publish`, extracts the Public
+   release notes from `CHANGELOG.md` (fails if missing or empty), runs `yarn format`,
    `yarn build`, `yarn lint`, `scripts/check-packages.js`, `yarn typecheck`, unit tests, TypeScript
    and SSR compatibility checks, builds the release bundles, and verifies ES5 compatibility.
 2. **CDN deployment (`deploy-prod`)**: uploads the verified bundles to OSS under
@@ -43,7 +56,11 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
    - Full releases publish under npm's default `latest` dist-tag.
    - Prereleases publish under their prerelease identifier dist-tag (e.g. `0.7.0-beta.1` ->
      `--dist-tag beta`) and never overwrite npm `latest`.
-4. **Notifications**: sends success or failure status notifications when the workflow completes.
+4. **GitHub Release (`github-release`)**: after npm publish succeeds, creates (or updates) the
+   `v<version>` GitHub Release with the Public section of `CHANGELOG.md` as its body. Prereleases are
+   marked as prereleases and never become the latest release.
+5. **Notifications**: sends the DingTalk success notification only after the GitHub Release is
+   published, and the failure notification when any of the jobs above fails.
 
 ## Post-Release Verification
 
@@ -75,5 +92,63 @@ into feature branches or `publish`.
 
 ## Handling a Failed Release
 
-Do not force-push or move a tag that has already been pushed. Fix the issue on `publish` and cut the
-next patch or prerelease version with `yarn release`.
+A failed check never changes the version number. What to do depends on how far the run got.
+
+### Preflight failed
+
+Preflight runs before anything is published, so the version has not shipped anywhere. Keep the
+version: delete the tag, fix the problem, and tag the same version again.
+
+1. Confirm nothing was published: in the workflow run, `deploy-prod` and `publish-npm` are
+   `skipped`, and `npm view @flashcatcloud/browser-rum@<version> version` prints nothing.
+2. Delete the tag on GitHub and locally:
+
+   ```bash
+   git push origin :refs/tags/v<version>
+   git tag -d v<version>
+   ```
+
+3. Fix the problem through a pull request to `publish`. `lerna.json` and the packages keep
+   `<version>`; update this version's section in `CHANGELOG.md` in the same pull request if the fix
+   changes what users see.
+4. Tag the fixed `publish` head with the same version and push the tag. Do not run `yarn release`
+   here: it would bump to the next version.
+
+   ```bash
+   git checkout publish
+   git pull --ff-only origin publish
+   git tag -a v<version> -m v<version>
+   git push origin v<version>
+   ```
+
+Anyone who fetched the deleted tag still has it locally, pointing at the old commit, and `git fetch`
+will not replace it. They update it with `git fetch origin --tags --force`.
+
+### A publishing job failed
+
+Once `publish-npm` has run, the version may be on npm, and npm never accepts the same version
+twice. Do not delete or move the tag.
+
+- **`deploy-prod`, `publish-npm` or `github-release` failed on an infrastructure error** (OSS, npm
+  registry, GitHub API): re-run the failed jobs of that workflow run from the Actions page. Each job
+  is safe to re-run: the CDN upload overwrites the same files, npm publish only publishes what is
+  not published yet, and the Release step edits the Release when it already exists.
+- **The published code itself is wrong**: fix it on `publish` and release the next patch version
+  with `yarn release`.
+
+## Fixing the Notes of a Published Release
+
+The GitHub Release body is copied from `CHANGELOG.md` when the tag pipeline runs. To fix it later,
+correct the version's section in `CHANGELOG.md` through a pull request to `publish`, then update
+the Release from that file. Do not re-run the tag pipeline for this: it would upload to the CDN and
+run npm publish again.
+
+```bash
+VERSION=<version>   # without the leading v
+bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" \
+  --level 2 --output /tmp/release-notes.md --public-only
+gh release edit "v$VERSION" --notes-file /tmp/release-notes.md   # or `gh release create "v$VERSION" --title "v$VERSION" --verify-tag --notes-file ...` when it has none
+```
+
+Tags up to `v0.7.1` were released before the pipeline created GitHub Releases, so they have no
+Release.

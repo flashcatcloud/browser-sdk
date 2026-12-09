@@ -18,7 +18,6 @@ import {
   getEventBridge,
   initFeatureFlags,
   addTelemetryConfiguration,
-  initFetchObservable,
   CustomerContextKey,
   setTimeout,
   clearTimeout,
@@ -252,11 +251,6 @@ export function createPreStartStrategy(
     }
 
     cachedConfiguration = configuration
-    // Instrument fetch to track network requests
-    // This is needed in case the consent is not granted and some customer
-    // library (Apollo Client) is storing uninstrumented fetch to be used later
-    // The subscription is needed so that the instrumentation process is completed
-    initFetchObservable().subscribe(noop)
 
     trackingConsentState.tryToInit(configuration.trackingConsent)
     tryStartRum()

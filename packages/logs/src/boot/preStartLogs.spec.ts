@@ -1,4 +1,4 @@
-import { callbackAddsInstrumentation, type Clock, mockClock, mockEventBridge } from '@flashcatcloud/browser-core/test'
+import { type Clock, mockClock, mockEventBridge } from '@flashcatcloud/browser-core/test'
 import type { TimeStamp, TrackingConsentState } from '@flashcatcloud/browser-core'
 import {
   ONE_SECOND,
@@ -6,6 +6,8 @@ import {
   createTrackingConsentState,
   display,
   resetFetchObservable,
+  ConsoleApiName,
+  noop,
 } from '@flashcatcloud/browser-core'
 import type { CommonContext } from '../rawLogsEvent.types'
 import type { HybridInitConfiguration, LogsConfiguration, LogsInitConfiguration } from '../domain/configuration'
@@ -38,7 +40,7 @@ describe('preStartLogs', () => {
       handleLog: handleLogSpy,
     } as unknown as StartLogsResult)
     getCommonContextSpy = jasmine.createSpy()
-    strategy = createPreStartStrategy(getCommonContextSpy, createTrackingConsentState(), doStartLogsSpy)
+    strategy = createPreStartStrategy(getCommonContextSpy, createTrackingConsentState(), noop, doStartLogsSpy)
     clock = mockClock()
   })
 
@@ -201,7 +203,7 @@ describe('preStartLogs', () => {
 
   describe('internal context', () => {
     it('should return undefined if not initialized', () => {
-      const strategy = createPreStartStrategy(getCommonContextSpy, createTrackingConsentState(), doStartLogsSpy)
+      const strategy = createPreStartStrategy(getCommonContextSpy, createTrackingConsentState(), noop, doStartLogsSpy)
       expect(strategy.getInternalContext()).toBeUndefined()
     })
   })
@@ -212,22 +214,7 @@ describe('preStartLogs', () => {
 
     beforeEach(() => {
       trackingConsentState = createTrackingConsentState()
-      strategy = createPreStartStrategy(getCommonContextSpy, trackingConsentState, doStartLogsSpy)
-    })
-
-    describe('basic methods instrumentation', () => {
-      it('should instrument fetch even if tracking consent is not granted', () => {
-        expect(
-          callbackAddsInstrumentation(() => {
-            strategy.init({
-              ...DEFAULT_INIT_CONFIGURATION,
-              trackingConsent: TrackingConsent.NOT_GRANTED,
-            })
-          })
-            .toMethod(window, 'fetch')
-            .whenCalled()
-        ).toBeTrue()
-      })
+      strategy = createPreStartStrategy(getCommonContextSpy, trackingConsentState, noop, doStartLogsSpy)
     })
 
     it('does not start logs if tracking consent is not granted at init', () => {
@@ -263,6 +250,59 @@ describe('preStartLogs', () => {
       trackingConsentState.update(TrackingConsent.GRANTED)
 
       expect(doStartLogsSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('console APIs', () => {
+    let restrictConsoleApisSpy: jasmine.Spy
+
+    beforeEach(() => {
+      restrictConsoleApisSpy = jasmine.createSpy()
+    })
+
+    it('restricts the console APIs to the forwarded ones as soon as the configuration is valid', () => {
+      const strategy = createPreStartStrategy(
+        getCommonContextSpy,
+        createTrackingConsentState(),
+        restrictConsoleApisSpy,
+        doStartLogsSpy
+      )
+
+      strategy.init({
+        ...DEFAULT_INIT_CONFIGURATION,
+        trackingConsent: TrackingConsent.NOT_GRANTED,
+        forwardConsoleLogs: [ConsoleApiName.warn],
+      })
+
+      expect(restrictConsoleApisSpy).toHaveBeenCalledOnceWith([ConsoleApiName.warn])
+      expect(doStartLogsSpy).not.toHaveBeenCalled()
+    })
+
+    it('restricts the console APIs to none by default', () => {
+      const strategy = createPreStartStrategy(
+        getCommonContextSpy,
+        createTrackingConsentState(),
+        restrictConsoleApisSpy,
+        doStartLogsSpy
+      )
+
+      strategy.init(DEFAULT_INIT_CONFIGURATION)
+
+      expect(restrictConsoleApisSpy).toHaveBeenCalledOnceWith([])
+    })
+
+    it('does not restrict the console APIs when the configuration is invalid', () => {
+      const strategy = createPreStartStrategy(
+        getCommonContextSpy,
+        createTrackingConsentState(),
+        restrictConsoleApisSpy,
+        doStartLogsSpy
+      )
+      spyOn(display, 'error')
+
+      strategy.init(INVALID_INIT_CONFIGURATION)
+
+      expect(restrictConsoleApisSpy).not.toHaveBeenCalled()
     })
   })
 })

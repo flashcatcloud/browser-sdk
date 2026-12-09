@@ -1,7 +1,14 @@
 import type { RelativeTime, DeflateWorker, TimeStamp } from '@flashcatcloud/browser-core'
-import { ONE_SECOND, display, DefaultPrivacyLevel, timeStampToClocks } from '@flashcatcloud/browser-core'
+import {
+  BufferedDataType,
+  resetConsoleObservable,
+  ONE_SECOND,
+  display,
+  DefaultPrivacyLevel,
+  timeStampToClocks,
+} from '@flashcatcloud/browser-core'
 import type { Clock } from '@flashcatcloud/browser-core/test'
-import { mockClock, registerCleanupTask } from '@flashcatcloud/browser-core/test'
+import { mockClock, registerCleanupTask, waitNextMicrotask } from '@flashcatcloud/browser-core/test'
 import { noopRecorderApi, noopProfilerApi } from '../../test'
 import { ActionType, VitalType } from '../rawRumEvent.types'
 import type { DurationVitalReference } from '../domain/vital/vitalCollection'
@@ -38,6 +45,54 @@ const DEFAULT_INIT_CONFIGURATION = { applicationId: 'xxx', clientToken: 'xxx' }
 const FAKE_WORKER = {} as DeflateWorker
 
 describe('rum public api', () => {
+  describe('console instrumentation', () => {
+    beforeEach(() => {
+      // Each spec bundle has its own copy of the console observables: other tests of this file
+      // leave theirs subscribed.
+      resetConsoleObservable()
+      registerCleanupTask(resetConsoleObservable)
+    })
+
+    /* eslint-disable no-console, @typescript-eslint/unbound-method */
+    it('only instruments console.error', () => {
+      spyOn(console, 'log')
+      spyOn(console, 'debug')
+      spyOn(console, 'info')
+      spyOn(console, 'warn')
+      spyOn(console, 'error')
+      const originalConsoleMethods = { ...console }
+
+      makeRumPublicApi(noopStartRum, noopRecorderApi, noopProfilerApi)
+
+      expect(console.log).toBe(originalConsoleMethods.log)
+      expect(console.debug).toBe(originalConsoleMethods.debug)
+      expect(console.info).toBe(originalConsoleMethods.info)
+      expect(console.warn).toBe(originalConsoleMethods.warn)
+      expect(console.error).not.toBe(originalConsoleMethods.error)
+    })
+
+    it('collects console errors made before init', async () => {
+      spyOn(console, 'error')
+      const startRumSpy = jasmine.createSpy<StartRum>().and.callFake(noopStartRum)
+      const rumPublicApi = makeRumPublicApi(startRumSpy, noopRecorderApi, noopProfilerApi)
+
+      console.error('before init')
+      rumPublicApi.init(DEFAULT_INIT_CONFIGURATION)
+
+      const consoleMessages: string[] = []
+      startRumSpy.calls.mostRecent().args[7].subscribe((data) => {
+        if (data.type === BufferedDataType.CONSOLE) {
+          consoleMessages.push(data.data.message)
+        }
+      })
+      // buffered data is replayed in a microtask
+      await waitNextMicrotask()
+
+      expect(consoleMessages).toEqual(['before init'])
+    })
+    /* eslint-enable no-console, @typescript-eslint/unbound-method */
+  })
+
   describe('init', () => {
     let startRumSpy: jasmine.Spy<StartRum>
 

@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*' # 当推送带有 v 前缀的标签时触发
 
+# The repository default gives every job a write token. Only `github-release` needs to write;
+# every other job, including the ones running third-party actions, gets a read-only token.
+permissions:
+  contents: read
+
 # No job here asks for `fetch-tags`. This workflow is triggered *by* the tag, so the tag is the ref
 # being checked out and is already present for `check-release.js`. Asking for `fetch-tags` makes
 # checkout fetch both the commit and the tag into the same `refs/tags/*`, which git refuses.
@@ -35,6 +40,23 @@ jobs:
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           if [ "$FULL_VERSION" != "$TAG_VERSION" ]; then
             echo "Tag v$TAG_VERSION does not match lerna.json version $FULL_VERSION"
+            exit 1
+          fi
+
+      - name: Extract public release notes
+        run: |
+          VERSION=$(node -p "require('./lerna.json').version")
+          bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
+
+      # `yarn release` refuses other branches, but a tag can still be pushed by hand. Only commits
+      # already on `publish` ship; asking the compare API avoids unshallowing the checkout.
+      - name: Check the tag is on publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STATUS=$(gh api "repos/${{ github.repository }}/compare/publish...${GITHUB_SHA}" --jq .status)
+          if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+            echo "::error::${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on the publish branch (compare: ${STATUS})"
             exit 1
           fi
 
@@ -121,8 +143,36 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-  notify-success:
+  github-release:
     needs: publish-npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(node -p "require('./lerna.json').version")
+          bash .github/scripts/extract-release-notes.sh --changelog CHANGELOG.md --version "$VERSION" --level 2 --output "$RUNNER_TEMP/release-notes.md" --public-only
+          # A prerelease goes to npm under its own dist-tag and leaves CDN `latest` alone,
+          # so its GitHub Release must not be marked as the latest release either.
+          EXTRA=()
+          if [[ "$VERSION" == *-* ]]; then
+            EXTRA=(--prerelease --latest=false)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" "${EXTRA[@]}"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --verify-tag "${EXTRA[@]}"
+          fi
+
+  notify-success:
+    needs: github-release
     runs-on: ubuntu-latest
     if: success()
     steps:
@@ -144,7 +194,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}
@@ -152,7 +202,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
       - name: Notify secondary DingTalk group on success
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN_2 }}
@@ -160,7 +210,7 @@ jobs:
           body: ${{ steps.payload.outputs.body }}
 
   notify-failure:
-    needs: [preflight, deploy-prod, publish-npm]
+    needs: [preflight, deploy-prod, publish-npm, github-release]
     runs-on: ubuntu-latest
     if: failure()
     steps:
@@ -182,7 +232,7 @@ jobs:
           echo "body=${BODY}" >> "$GITHUB_OUTPUT"
 
       - name: Notify deployment failure
-        uses: zcong1993/actions-ding@master
+        uses: zcong1993/actions-ding@d4587a67d30b6bf767cd4ed338d17d7237c18a74 # v4.0.0
         with:
           ignoreError: 'true'
           dingToken: ${{ secrets.DING_TALK_TOKEN }}

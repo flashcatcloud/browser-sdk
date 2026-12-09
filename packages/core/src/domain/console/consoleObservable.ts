@@ -1,13 +1,13 @@
 import { isError, computeRawError } from '../error/error'
-import { mergeObservables, Observable } from '../../tools/observable'
+import { Observable, mergeObservables } from '../../tools/observable'
 import { ConsoleApiName, globalConsole } from '../../tools/display'
-import { callMonitored } from '../../tools/monitor'
 import { sanitize } from '../../tools/serialisation/sanitize'
 import { jsonStringify } from '../../tools/serialisation/jsonStringify'
 import type { RawError } from '../error/error.types'
 import { ErrorHandling, ErrorSource, NonErrorPrefix } from '../error/error.types'
 import { computeStackTrace } from '../../tools/stackTrace/computeStackTrace'
-import { createHandlingStack, formatErrorMessage } from '../../tools/stackTrace/handlingStack'
+import { formatErrorMessage } from '../../tools/stackTrace/handlingStack'
+import { instrumentMethod } from '../../tools/instrumentMethod'
 import { clocksNow } from '../../tools/utils/timeUtils'
 
 export type ConsoleLog = NonErrorConsoleLog | ErrorConsoleLog
@@ -51,20 +51,18 @@ export function resetConsoleObservable() {
 
 function createConsoleObservable(api: ConsoleApiName) {
   return new Observable<ConsoleLog>((observable) => {
-    const originalConsoleApi = globalConsole[api]
+    // Use instrumentMethod so that stopping the observable does not remove an instrumentation
+    // added afterward by a third party (or by another SDK bundle).
+    const { stop } = instrumentMethod(
+      globalConsole,
+      api,
+      ({ parameters, handlingStack, onPostCall }) => {
+        onPostCall(() => observable.notify(buildConsoleLog(parameters, api, handlingStack!)))
+      },
+      { computeHandlingStack: true, handlingStackType: 'console error' }
+    )
 
-    globalConsole[api] = (...params: unknown[]) => {
-      originalConsoleApi.apply(console, params)
-      const handlingStack = createHandlingStack('console error')
-
-      callMonitored(() => {
-        observable.notify(buildConsoleLog(params, api, handlingStack))
-      })
-    }
-
-    return () => {
-      globalConsole[api] = originalConsoleApi
-    }
+    return stop
   })
 }
 
