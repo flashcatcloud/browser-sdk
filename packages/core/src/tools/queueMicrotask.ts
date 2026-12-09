@@ -1,7 +1,8 @@
 import { monitor } from './monitor'
+import { getGlobalObject } from './getGlobalObject'
 
 export function queueMicrotask(callback: () => void) {
-  const nativeImplementation = window.queueMicrotask
+  const nativeImplementation = getGlobalObject().queueMicrotask
   if (typeof nativeImplementation === 'function') {
     nativeImplementation(monitor(callback))
   } else {

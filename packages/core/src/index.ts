@@ -110,7 +110,7 @@ export {
 export type { CookieOptions } from './browser/cookie'
 export type { CookieStore, WeakRef, WeakRefConstructor } from './browser/browser.types'
 export type { XhrCompleteContext, XhrStartContext, XhrContext } from './browser/xhrObservable'
-export { initXhrObservable, resetXhrObservable } from './browser/xhrObservable'
+export { initXhrObservable } from './browser/xhrObservable'
 export type { FetchResolveContext, FetchStartContext, FetchContext } from './browser/fetchObservable'
 export { initFetchObservable, resetFetchObservable } from './browser/fetchObservable'
 export type { PageMayExitEvent } from './browser/pageMayExitObservable'
