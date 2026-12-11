@@ -35,8 +35,11 @@ export function serializeAttribute(
       case 'alt':
       case 'placeholder':
       case 'aria-label':
-      case 'name':
         return CENSORED_STRING_MARK
+      case 'name':
+        if (tagName !== 'SLOT') {
+          return CENSORED_STRING_MARK
+        }
     }
 
     // mask image URLs

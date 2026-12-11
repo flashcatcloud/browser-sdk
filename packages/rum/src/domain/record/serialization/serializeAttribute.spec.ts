@@ -137,6 +137,17 @@ describe('serializeAttribute', () => {
     })
   })
 
+  it('masks the name attribute but not the name of a slot', () => {
+    const input = document.createElement('input')
+    input.setAttribute('name', 'value')
+    expect(serializeAttribute(input, NodePrivacyLevel.MASK, 'name', DEFAULT_CONFIGURATION)).toBe('***')
+
+    // The name attribute of slots is structural shadow DOM metadata and should always be unmasked.
+    const slot = document.createElement('slot')
+    slot.setAttribute('name', 'value')
+    expect(serializeAttribute(slot, NodePrivacyLevel.MASK, 'name', DEFAULT_CONFIGURATION)).toBe('value')
+  })
+
   describe('video poster masking', () => {
     it('should replace the poster with a censored image', () => {
       const node = document.createElement('video')
