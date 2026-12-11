@@ -1,5 +1,5 @@
 import type { Duration, Payload, RelativeTime } from '@flashcatcloud/browser-core'
-import { RequestType } from '@flashcatcloud/browser-core'
+import { RequestType, startBufferingData } from '@flashcatcloud/browser-core'
 import type { MockFetch, MockFetchManager } from '@flashcatcloud/browser-core/test'
 import { registerCleanupTask, SPEC_ENDPOINTS, mockFetch, mockXhr, withXhr } from '@flashcatcloud/browser-core/test'
 import { createPerformanceEntry, mockGlobalPerformanceBuffer, mockRumConfiguration } from '../../test'
@@ -71,12 +71,14 @@ describe('collect fetch', () => {
         context.spanId = createSpanIdentifier()
       },
     }
-    ;({ stop: stopFetchTracking } = trackFetch(lifeCycle, tracerStub as Tracer))
+    const { observable: bufferedDataObservable, stop: stopBuffering } = startBufferingData()
+    ;({ stop: stopFetchTracking } = trackFetch(lifeCycle, tracerStub as Tracer, bufferedDataObservable))
 
     fetch = window.fetch as MockFetch
 
     registerCleanupTask(() => {
       stopFetchTracking()
+      stopBuffering()
     })
   })
 
@@ -249,10 +251,12 @@ describe('collect xhr', () => {
         context.spanId = createSpanIdentifier()
       },
     }
-    ;({ stop: stopXhrTracking } = trackXhr(lifeCycle, configuration, tracerStub as Tracer))
+    const { observable: bufferedDataObservable, stop: stopBuffering } = startBufferingData()
+    ;({ stop: stopXhrTracking } = trackXhr(lifeCycle, configuration, tracerStub as Tracer, bufferedDataObservable))
 
     registerCleanupTask(() => {
       stopXhrTracking()
+      stopBuffering()
     })
   })
 

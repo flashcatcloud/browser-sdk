@@ -6,9 +6,13 @@ import type {
   FetchStartContext,
   FetchResolveContext,
   ContextManager,
+  Observable,
+  BufferedData,
+  Subscription,
 } from '@flashcatcloud/browser-core'
 import {
   RequestType,
+  BufferedDataType,
   initFetchObservable,
   initXhrObservable,
   readBytesFromStream,
@@ -68,103 +72,137 @@ export function startRequestCollection(
   configuration: RumConfiguration,
   sessionManager: RumSessionManager,
   userContext: ContextManager,
-  accountContext: ContextManager
+  accountContext: ContextManager,
+  bufferedDataObservable: Observable<BufferedData>
 ) {
   const tracer = startTracer(configuration, sessionManager, userContext, accountContext)
-  trackXhr(lifeCycle, configuration, tracer)
-  trackFetch(lifeCycle, tracer)
+  trackXhr(lifeCycle, configuration, tracer, bufferedDataObservable)
+  trackFetch(lifeCycle, tracer, bufferedDataObservable)
 }
 
-export function trackXhr(lifeCycle: LifeCycle, configuration: RumConfiguration, tracer: Tracer) {
-  const subscription = initXhrObservable(configuration).subscribe((rawContext) => {
-    const context = rawContext as RumXhrStartContext | RumXhrCompleteContext
-    if (!isAllowedRequestUrl(context.url)) {
-      return
-    }
+export function trackXhr(
+  lifeCycle: LifeCycle,
+  configuration: RumConfiguration,
+  tracer: Tracer,
+  bufferedDataObservable: Observable<BufferedData>
+) {
+  const subscriptions: Subscription[] = []
 
-    switch (context.state) {
-      case 'start':
+  subscriptions.push(
+    initXhrObservable(configuration).subscribe((context) => {
+      if (context.state === 'start' && isAllowedRequestUrl(context.url)) {
         tracer.traceXhr(context, context.xhr)
-        context.requestIndex = getNextRequestIndex()
+        assignRequestIndex(context as RumXhrStartContext)
+      }
+    })
+  )
 
-        lifeCycle.notify(LifeCycleEventType.REQUEST_STARTED, {
-          requestIndex: context.requestIndex,
-          url: context.url,
-        })
-        break
-      case 'complete':
-        tracer.clearTracingIfNeeded(context)
-        lifeCycle.notify(LifeCycleEventType.REQUEST_COMPLETED, {
-          duration: context.duration,
-          method: context.method,
-          requestIndex: context.requestIndex,
-          spanId: context.spanId,
-          startClocks: context.startClocks,
-          status: context.status,
-          traceId: context.traceId,
-          traceSampled: context.traceSampled,
-          type: RequestType.XHR,
-          url: context.url,
-          xhr: context.xhr,
-          isAborted: context.isAborted,
-          handlingStack: context.handlingStack,
-        })
-        break
-    }
-  })
+  subscriptions.push(
+    bufferedDataObservable.subscribe(({ data, type }) => {
+      if (type !== BufferedDataType.XHR) {
+        return
+      }
+      const context = data as RumXhrStartContext | RumXhrCompleteContext
+      if (!isAllowedRequestUrl(context.url)) {
+        return
+      }
 
-  return { stop: () => subscription.unsubscribe() }
-}
-
-export function trackFetch(lifeCycle: LifeCycle, tracer: Tracer) {
-  const subscription = initFetchObservable().subscribe((rawContext) => {
-    const context = rawContext as RumFetchResolveContext | RumFetchStartContext
-    if (!isAllowedRequestUrl(context.url)) {
-      return
-    }
-
-    switch (context.state) {
-      case 'start':
-        tracer.traceFetch(context)
-        context.requestIndex = getNextRequestIndex()
-
-        lifeCycle.notify(LifeCycleEventType.REQUEST_STARTED, {
-          requestIndex: context.requestIndex,
-          url: context.url,
-        })
-        break
-      case 'resolve':
-        waitForResponseToComplete(context, (duration: Duration) => {
+      switch (context.state) {
+        case 'start':
+          assignRequestIndex(context)
+          lifeCycle.notify(LifeCycleEventType.REQUEST_STARTED, {
+            requestIndex: context.requestIndex,
+            url: context.url,
+          })
+          break
+        case 'complete':
           tracer.clearTracingIfNeeded(context)
           lifeCycle.notify(LifeCycleEventType.REQUEST_COMPLETED, {
-            duration,
+            duration: context.duration,
             method: context.method,
             requestIndex: context.requestIndex,
-            responseType: context.responseType,
             spanId: context.spanId,
             startClocks: context.startClocks,
             status: context.status,
             traceId: context.traceId,
             traceSampled: context.traceSampled,
-            type: RequestType.FETCH,
+            type: RequestType.XHR,
             url: context.url,
-            response: context.response,
-            init: context.init,
-            input: context.input,
+            xhr: context.xhr,
             isAborted: context.isAborted,
             handlingStack: context.handlingStack,
           })
-        })
-        break
-    }
-  })
-  return { stop: () => subscription.unsubscribe() }
+          break
+      }
+    })
+  )
+
+  return { stop: () => subscriptions.forEach((subscription) => subscription.unsubscribe()) }
 }
 
-function getNextRequestIndex() {
-  const result = nextRequestIndex
-  nextRequestIndex += 1
-  return result
+export function trackFetch(lifeCycle: LifeCycle, tracer: Tracer, bufferedDataObservable: Observable<BufferedData>) {
+  const subscriptions: Subscription[] = []
+
+  subscriptions.push(
+    initFetchObservable().subscribe((context) => {
+      if (context.state === 'start' && isAllowedRequestUrl(context.url)) {
+        tracer.traceFetch(context)
+        assignRequestIndex(context as RumFetchStartContext)
+      }
+    })
+  )
+
+  subscriptions.push(
+    bufferedDataObservable.subscribe(({ data, type }) => {
+      if (type !== BufferedDataType.FETCH) {
+        return
+      }
+      const context = data as RumFetchResolveContext | RumFetchStartContext
+      if (!isAllowedRequestUrl(context.url)) {
+        return
+      }
+
+      switch (context.state) {
+        case 'start':
+          assignRequestIndex(context)
+          lifeCycle.notify(LifeCycleEventType.REQUEST_STARTED, {
+            requestIndex: context.requestIndex,
+            url: context.url,
+          })
+          break
+        case 'resolve':
+          waitForResponseToComplete(context, (duration: Duration) => {
+            tracer.clearTracingIfNeeded(context)
+            lifeCycle.notify(LifeCycleEventType.REQUEST_COMPLETED, {
+              duration,
+              method: context.method,
+              requestIndex: context.requestIndex,
+              responseType: context.responseType,
+              spanId: context.spanId,
+              startClocks: context.startClocks,
+              status: context.status,
+              traceId: context.traceId,
+              traceSampled: context.traceSampled,
+              type: RequestType.FETCH,
+              url: context.url,
+              response: context.response,
+              init: context.init,
+              input: context.input,
+              isAborted: context.isAborted,
+              handlingStack: context.handlingStack,
+            })
+          })
+          break
+      }
+    })
+  )
+  return { stop: () => subscriptions.forEach((subscription) => subscription.unsubscribe()) }
+}
+
+function assignRequestIndex(context: CustomContext) {
+  if (!context.requestIndex) {
+    context.requestIndex = nextRequestIndex++
+  }
 }
 
 function waitForResponseToComplete(context: RumFetchResolveContext, callback: (duration: Duration) => void) {

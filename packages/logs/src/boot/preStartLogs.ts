@@ -1,11 +1,10 @@
-import type { TrackingConsentState } from '@flashcatcloud/browser-core'
+import type { ConsoleApiName, TrackingConsentState } from '@flashcatcloud/browser-core'
 import {
   createBoundedBuffer,
   canUseEventBridge,
   display,
   displayAlreadyInitializedError,
   initFeatureFlags,
-  initFetchObservable,
   noop,
   timeStampNow,
 } from '@flashcatcloud/browser-core'
@@ -21,6 +20,7 @@ import type { StartLogsResult } from './startLogs'
 export function createPreStartStrategy(
   getCommonContext: () => CommonContext,
   trackingConsentState: TrackingConsentState,
+  restrictConsoleApis: (apis: ConsoleApiName[]) => void,
   doStartLogs: (initConfiguration: LogsInitConfiguration, configuration: LogsConfiguration) => StartLogsResult
 ): Strategy {
   const bufferApiCalls = createBoundedBuffer<StartLogsResult>()
@@ -66,11 +66,10 @@ export function createPreStartStrategy(
       }
 
       cachedConfiguration = configuration
-      // Instrumuent fetch to track network requests
-      // This is needed in case the consent is not granted and some cutsomer
-      // library (Apollo Client) is storing uninstrumented fetch to be used later
-      // The subscrption is needed so that the instrumentation process is completed
-      initFetchObservable().subscribe(noop)
+
+      // Stop instrumenting console APIs that are not forwarded as soon as possible, as each
+      // instrumented call serializes its parameters.
+      restrictConsoleApis(configuration.forwardConsoleLogs)
 
       trackingConsentState.tryToInit(configuration.trackingConsent)
       tryStartLogs()

@@ -1,4 +1,4 @@
-import type { Payload } from '@flashcatcloud/browser-core'
+import type { BufferedData, Payload } from '@flashcatcloud/browser-core'
 import {
   ErrorSource,
   display,
@@ -10,6 +10,7 @@ import {
   setCookie,
   STORAGE_POLL_DELAY,
   ONE_MINUTE,
+  BufferedObservable,
 } from '@flashcatcloud/browser-core'
 import type { Clock, Request } from '@flashcatcloud/browser-core/test'
 import {
@@ -89,7 +90,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -132,7 +134,8 @@ describe('logs', () => {
         initConfiguration,
         { ...baseConfiguration, batchMessagesLimit: 3 },
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -151,7 +154,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -176,7 +180,8 @@ describe('logs', () => {
         initConfiguration,
         configuration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
       handleLog(DEFAULT_MESSAGE, logger)
@@ -188,7 +193,8 @@ describe('logs', () => {
         initConfiguration,
         configuration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
       handleLog(DEFAULT_MESSAGE, logger)
@@ -203,7 +209,8 @@ describe('logs', () => {
       initConfiguration,
       { ...baseConfiguration, forwardConsoleLogs: ['log'] },
       () => COMMON_CONTEXT,
-      createTrackingConsentState(TrackingConsent.GRANTED)
+      createTrackingConsentState(TrackingConsent.GRANTED),
+      new BufferedObservable<BufferedData>(100)
     ))
     registerCleanupTask(stopLogs)
 
@@ -220,7 +227,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -233,7 +241,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -246,7 +255,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 
@@ -269,7 +279,8 @@ describe('logs', () => {
         initConfiguration,
         baseConfiguration,
         () => COMMON_CONTEXT,
-        createTrackingConsentState(TrackingConsent.GRANTED)
+        createTrackingConsentState(TrackingConsent.GRANTED),
+        new BufferedObservable<BufferedData>(100)
       ))
       registerCleanupTask(stopLogs)
 

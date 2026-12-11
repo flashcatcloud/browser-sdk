@@ -1,11 +1,12 @@
-import type { Context, RawError, ClocksState } from '@flashcatcloud/browser-core'
+import type { Context, RawError, ClocksState, BufferedData } from '@flashcatcloud/browser-core'
 import {
+  BufferedDataType,
+  ConsoleApiName,
+  Observable,
   ErrorSource,
   generateUUID,
   computeRawError,
   ErrorHandling,
-  Observable,
-  trackRuntimeError,
   NonErrorPrefix,
   combine,
 } from '@flashcatcloud/browser-core'
@@ -15,7 +16,6 @@ import { RumEventType } from '../../rawRumEvent.types'
 import type { LifeCycle, RawRumEventCollectedData } from '../lifeCycle'
 import { LifeCycleEventType } from '../lifeCycle'
 import type { RumErrorEventDomainContext } from '../../domainContext.types'
-import { trackConsoleError } from './trackConsoleError'
 import { trackReportError } from './trackReportError'
 
 export interface ProvidedError {
@@ -26,11 +26,21 @@ export interface ProvidedError {
   componentStack?: string
 }
 
-export function startErrorCollection(lifeCycle: LifeCycle, configuration: RumConfiguration) {
+export function startErrorCollection(
+  lifeCycle: LifeCycle,
+  configuration: RumConfiguration,
+  bufferedDataObservable: Observable<BufferedData>
+) {
   const errorObservable = new Observable<RawError>()
 
-  trackConsoleError(errorObservable)
-  trackRuntimeError(errorObservable)
+  bufferedDataObservable.subscribe(({ data, type }) => {
+    if (type === BufferedDataType.RUNTIME_ERROR) {
+      errorObservable.notify(data)
+    } else if (type === BufferedDataType.CONSOLE && data.api === ConsoleApiName.error) {
+      errorObservable.notify(data.error)
+    }
+  })
+
   trackReportError(configuration, errorObservable)
 
   errorObservable.subscribe((error) => lifeCycle.notify(LifeCycleEventType.RAW_ERROR_COLLECTED, { error }))
