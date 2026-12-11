@@ -3,21 +3,21 @@ import { mockClock, registerCleanupTask, mockEventBridge } from '@flashcatcloud/
 import { HookNames, timeStampNow } from '@flashcatcloud/browser-core'
 import type { RelativeTime } from '@flashcatcloud/browser-core'
 import { mockRumConfiguration } from '../../../test'
-import type { DefaultRumEventAttributes, Hooks } from '../hooks'
+import type { DefaultRumEventAttributes, DefaultTelemetryEventAttributes, Hooks } from '../hooks'
 import { createHooks } from '../hooks'
 import { startDefaultContext } from './defaultContext'
 
 describe('startDefaultContext', () => {
+  let hooks: Hooks
+  let clock: Clock
+
+  beforeEach(() => {
+    clock = mockClock()
+    hooks = createHooks()
+    registerCleanupTask(() => clock.cleanup())
+  })
+
   describe('assemble hook', () => {
-    let hooks: Hooks
-    let clock: Clock
-
-    beforeEach(() => {
-      clock = mockClock()
-      hooks = createHooks()
-      registerCleanupTask(() => clock.cleanup())
-    })
-
     it('should set the rum default context', () => {
       startDefaultContext(hooks, mockRumConfiguration({ applicationId: '1' }))
       const defaultRumEventAttributes = hooks.triggerHook(HookNames.Assemble, {
@@ -67,6 +67,18 @@ describe('startDefaultContext', () => {
 
       expect(event._dd!.configuration!.session_sample_rate).toBe(10)
       expect(event._dd!.configuration!.session_replay_sample_rate).toBe(20)
+    })
+  })
+
+  describe('assemble telemetry hook', () => {
+    it('should set the application id', () => {
+      startDefaultContext(hooks, mockRumConfiguration())
+
+      const telemetryEventAttributes = hooks.triggerHook(HookNames.AssembleTelemetry, {
+        startTime: 0 as RelativeTime,
+      }) as DefaultTelemetryEventAttributes
+
+      expect(telemetryEventAttributes.application?.id).toEqual('appId')
     })
   })
 })

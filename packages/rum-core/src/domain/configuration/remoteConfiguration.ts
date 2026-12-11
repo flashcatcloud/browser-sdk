@@ -8,6 +8,7 @@ import {
   setTimeout,
   ONE_DAY,
   ONE_SECOND,
+  tryJsonParse,
 } from '@flashcatcloud/browser-core'
 import type { DefaultPrivacyLevel, TimeoutId } from '@flashcatcloud/browser-core'
 import type { LifeCycle } from '../lifeCycle'
@@ -256,9 +257,9 @@ export function readRemoteConfig(setup: RemoteConfigSetup | undefined): RemoteCo
 
   try {
     const stored = localStorage.getItem(setup.storeKey)
-    return stored ? readStoredValues(JSON.parse(stored)) : {}
+    return stored ? readStoredValues(tryJsonParse(stored)) : {}
   } catch {
-    // Storage unavailable or holding something we did not write: fall back to the local settings.
+    // Storage unavailable: fall back to the local settings.
     return {}
   }
 }
@@ -491,12 +492,8 @@ function fetchRemoteConfiguration(
         answer(undefined)
         return
       }
-      try {
-        const body: unknown = JSON.parse(xhr.responseText)
-        answer(isSupportedResponse(body) ? body : undefined)
-      } catch {
-        answer(undefined)
-      }
+      const body = tryJsonParse(xhr.responseText)
+      answer(isSupportedResponse(body) ? body : undefined)
     })
     addEventListener(configuration, xhr, 'error', () => answer(undefined))
     addEventListener(configuration, xhr, 'timeout', () => answer(undefined))
@@ -687,7 +684,7 @@ function sweepAbandonedEntries(keepKey: string) {
 function readWriteTime(key: string) {
   try {
     const stored = localStorage.getItem(key)
-    const parsed: unknown = stored ? JSON.parse(stored) : undefined
+    const parsed = stored ? tryJsonParse(stored) : undefined
     if (!parsed || typeof parsed !== 'object') {
       return undefined
     }
