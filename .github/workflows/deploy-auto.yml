@@ -125,6 +125,14 @@ jobs:
   publish-npm:
     needs: deploy-prod
     runs-on: ubuntu-latest
+    # npm Trusted Publishing: each package on npm trusts this repository's deploy-auto.yml in the
+    # npm-publish environment, and lerna exchanges the job's OIDC token for a one-off publish token
+    # per package. No long-lived npm token is stored or rotated. The environment only admits `v*`
+    # tags, so editing this file on a branch cannot publish.
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -133,15 +141,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          registry-url: 'https://registry.npmjs.org/'
 
       - name: Install dependencies
         run: yarn install --immutable
 
       - name: Publish to NPM
         run: node ./scripts/deploy/publish-npm.js
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   github-release:
     needs: publish-npm
