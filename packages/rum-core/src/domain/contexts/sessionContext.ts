@@ -1,9 +1,9 @@
-import { DISCARDED, HookNames, round } from '@flashcatcloud/browser-core'
+import { DISCARDED, HookNames, SKIPPED, round } from '@flashcatcloud/browser-core'
 import { SessionReplayState, SessionType } from '../rumSessionManager'
 import type { DrawnConfiguration, RumSessionManager } from '../rumSessionManager'
 import { RumEventType } from '../../rawRumEvent.types'
 import type { RecorderApi } from '../../boot/rumPublicApi'
-import type { DefaultRumEventAttributes, Hooks } from '../hooks'
+import type { DefaultRumEventAttributes, DefaultTelemetryEventAttributes, Hooks } from '../hooks'
 import { readUABrands } from '../../browser/browserFacts'
 import type { ViewHistory } from './viewHistory'
 
@@ -129,6 +129,20 @@ export function startSessionContext(
       // the console's version history. `rc_version` is a FlashCat addition on top of the shared
       // schema; our intake reads it, others ignore it.
       ...(configuration ? { _dd: { configuration } } : undefined),
+    }
+  })
+
+  hooks.register(HookNames.AssembleTelemetry, ({ startTime }): DefaultTelemetryEventAttributes | SKIPPED => {
+    const session = sessionManager.findTrackedSession(startTime)
+
+    if (!session) {
+      return SKIPPED
+    }
+
+    return {
+      session: {
+        id: session.id,
+      },
     }
   })
 }

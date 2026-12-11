@@ -238,7 +238,6 @@ export function makeLogsPublicApi(startLogsImpl: StartLogs): LogsPublicApi {
       }
 
       const startLogsResult = startLogsImpl(
-        initConfiguration,
         configuration,
         getCommonContext,
         trackingConsentState,

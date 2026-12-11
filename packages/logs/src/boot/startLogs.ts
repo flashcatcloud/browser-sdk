@@ -4,9 +4,12 @@ import {
   createPageMayExitObservable,
   willSyntheticsInjectRum,
   canUseEventBridge,
+  startTelemetry,
+  TelemetryService,
+  createIdentityEncoder,
 } from '@flashcatcloud/browser-core'
 import { startLogsSessionManager, startLogsSessionManagerStub } from '../domain/logsSessionManager'
-import type { LogsConfiguration, LogsInitConfiguration } from '../domain/configuration'
+import type { LogsConfiguration } from '../domain/configuration'
 import { startLogsAssembly } from '../domain/assembly'
 import { startConsoleCollection } from '../domain/console/consoleCollection'
 import { startReportCollection } from '../domain/report/reportCollection'
@@ -18,16 +21,16 @@ import { startLogsBatch } from '../transport/startLogsBatch'
 import { startLogsBridge } from '../transport/startLogsBridge'
 import { startInternalContext } from '../domain/contexts/internalContext'
 import { startReportError } from '../domain/reportError'
-import { startLogsTelemetry } from '../domain/logsTelemetry'
 import type { CommonContext } from '../rawLogsEvent.types'
 import { createHooks } from '../domain/hooks'
 import { startRUMInternalContext } from '../domain/contexts/rumInternalContext'
+import { startSessionContext } from '../domain/contexts/sessionContext'
+import { startTrackingConsentContext } from '../domain/contexts/trackingConsentContext'
 
 export type StartLogs = typeof startLogs
 export type StartLogsResult = ReturnType<StartLogs>
 
 export function startLogs(
-  initConfiguration: LogsInitConfiguration,
   configuration: LogsConfiguration,
   getCommonContext: () => CommonContext,
 
@@ -46,22 +49,24 @@ export function startLogs(
   const reportError = startReportError(lifeCycle)
   const pageMayExitObservable = createPageMayExitObservable(configuration)
 
+  const telemetry = startTelemetry(
+    TelemetryService.LOGS,
+    configuration,
+    hooks,
+    reportError,
+    pageMayExitObservable,
+    createIdentityEncoder
+  )
+  cleanupTasks.push(telemetry.stop)
+
   const session =
     configuration.sessionStoreStrategyType && !canUseEventBridge() && !willSyntheticsInjectRum()
       ? startLogsSessionManager(configuration, trackingConsentState)
       : startLogsSessionManagerStub(configuration)
 
-  const { stop, getRUMInternalContext } = startRUMInternalContext(hooks)
-
-  const { stop: stopLogsTelemetry } = startLogsTelemetry(
-    initConfiguration,
-    configuration,
-    reportError,
-    pageMayExitObservable,
-    session,
-    getRUMInternalContext
-  )
-  cleanupTasks.push(() => stopLogsTelemetry())
+  startTrackingConsentContext(hooks, trackingConsentState)
+  startSessionContext(hooks, session)
+  const { stop } = startRUMInternalContext(hooks)
 
   startNetworkErrorCollection(configuration, lifeCycle)
   startRuntimeErrorCollection(configuration, lifeCycle, bufferedDataObservable)

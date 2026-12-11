@@ -19,6 +19,7 @@ import {
   selectSessionStoreStrategyType,
   setCookie,
   setTimeout,
+  tryJsonParse,
 } from '@flashcatcloud/browser-core'
 import { readScreen, readUABrands } from '../browser/browserFacts'
 import type { RumConfiguration, RumInitConfiguration } from './configuration'
@@ -600,9 +601,9 @@ function localStorageStorage(storeKey: string): ActivePingStorage {
     read: () => {
       try {
         const stored = localStorage.getItem(storeKey)
-        return stored ? parseState(JSON.parse(stored)) : undefined
+        return stored ? parseState(tryJsonParse(stored)) : undefined
       } catch {
-        // Storage unavailable or holding something we did not write.
+        // Storage unavailable.
         return undefined
       }
     },
@@ -628,7 +629,7 @@ function cookieStorage(storeKey: string, options: CookieOptions): ActivePingStor
     read: () => {
       try {
         const stored = getCookie(storeKey)
-        return stored ? parseState(JSON.parse(decodeURIComponent(stored))) : undefined
+        return stored ? parseState(tryJsonParse(decodeURIComponent(stored))) : undefined
       } catch {
         return undefined
       }

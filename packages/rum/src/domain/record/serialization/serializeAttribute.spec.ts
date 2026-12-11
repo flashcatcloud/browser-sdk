@@ -137,6 +137,36 @@ describe('serializeAttribute', () => {
     })
   })
 
+  it('masks the name attribute but not the name of a slot', () => {
+    const input = document.createElement('input')
+    input.setAttribute('name', 'value')
+    expect(serializeAttribute(input, NodePrivacyLevel.MASK, 'name', DEFAULT_CONFIGURATION)).toBe('***')
+
+    // The name attribute of slots is structural shadow DOM metadata and should always be unmasked.
+    const slot = document.createElement('slot')
+    slot.setAttribute('name', 'value')
+    expect(serializeAttribute(slot, NodePrivacyLevel.MASK, 'name', DEFAULT_CONFIGURATION)).toBe('value')
+  })
+
+  describe('video poster masking', () => {
+    it('should replace the poster with a censored image', () => {
+      const node = document.createElement('video')
+      node.setAttribute('poster', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=')
+      expect(serializeAttribute(node, NodePrivacyLevel.MASK, 'poster', DEFAULT_CONFIGURATION)).toBe(
+        'data:image/gif;base64,R0lGODlhAQABAIAAAMLCwgAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=='
+      )
+      expect(serializeAttribute(node, NodePrivacyLevel.ALLOW, 'poster', DEFAULT_CONFIGURATION)).toBe(
+        'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+      )
+    })
+
+    it('should not mask a poster attribute on other elements', () => {
+      const node = document.createElement('div')
+      node.setAttribute('poster', 'value')
+      expect(serializeAttribute(node, NodePrivacyLevel.MASK, 'poster', DEFAULT_CONFIGURATION)).toBe('value')
+    })
+  })
+
   describe('iframe srcdoc masking', () => {
     it('should mask the srcdoc when privacy override set to mask', () => {
       const node = document.createElement('iframe')

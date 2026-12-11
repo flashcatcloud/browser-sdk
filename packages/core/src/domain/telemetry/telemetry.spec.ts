@@ -1,35 +1,48 @@
-import type { StackTrace } from '@flashcatcloud/browser-core'
 import { NO_ERROR_STACK_PRESENT_MESSAGE } from '../error/error'
 import { callMonitored } from '../../tools/monitor'
 import type { ExperimentalFeature } from '../../tools/experimentalFeatures'
 import { resetExperimentalFeatures, addExperimentalFeatures } from '../../tools/experimentalFeatures'
 import type { Configuration } from '../configuration'
 import { INTAKE_SITE_US1 } from '../configuration'
-import { setNavigatorOnLine, setNavigatorConnection } from '../../../test'
+import { setNavigatorOnLine, setNavigatorConnection, createHooks } from '../../../test'
+import type { Context } from '../../tools/serialisation/context'
+import { Observable } from '../../tools/observable'
+import type { StackTrace } from '../../tools/stackTrace/computeStackTrace'
+import { HookNames } from '../../tools/abstractHooks'
 import {
   addTelemetryError,
   resetTelemetry,
-  startTelemetry,
   scrubCustomerFrames,
   formatError,
   addTelemetryConfiguration,
   addTelemetryUsage,
   TelemetryService,
-  drainPreStartTelemetry,
+  startTelemetryCollection,
 } from './telemetry'
+import type { TelemetryEvent } from './telemetryEvent.types'
 
 function startAndSpyTelemetry(configuration?: Partial<Configuration>) {
-  const telemetry = startTelemetry(TelemetryService.RUM, {
-    maxTelemetryEventsPerPage: 7,
-    telemetrySampleRate: 100,
-    telemetryUsageSampleRate: 100,
-    ...configuration,
-  } as Configuration)
+  const observable = new Observable<TelemetryEvent & Context>()
+
   const notifySpy = jasmine.createSpy('notified')
-  telemetry.observable.subscribe(notifySpy)
+  observable.subscribe(notifySpy)
+  const hooks = createHooks()
+  const telemetry = startTelemetryCollection(
+    TelemetryService.RUM,
+    {
+      maxTelemetryEventsPerPage: 7,
+      telemetrySampleRate: 100,
+      telemetryUsageSampleRate: 100,
+      ...configuration,
+    } as Configuration,
+    hooks,
+    observable
+  )
+
   return {
     notifySpy,
     telemetry,
+    hooks,
   }
 }
 
@@ -144,29 +157,45 @@ describe('telemetry', () => {
     addTelemetryUsage({ feature: 'set-tracking-consent', tracking_consent: 'granted' })
 
     const { notifySpy } = startAndSpyTelemetry({ telemetrySampleRate: 100, telemetryUsageSampleRate: 100 })
-    expect(notifySpy).not.toHaveBeenCalled()
 
-    drainPreStartTelemetry()
     expect(notifySpy).toHaveBeenCalled()
   })
 
-  describe('telemetry context', () => {
-    it('should be added to telemetry events', () => {
-      const { telemetry, notifySpy } = startAndSpyTelemetry()
+  describe('assemble telemetry hook', () => {
+    it('should add default telemetry event attributes', () => {
+      const { notifySpy, hooks } = startAndSpyTelemetry()
 
-      telemetry.setContextProvider(() => ({
-        foo: 'bar',
+      hooks.register(HookNames.AssembleTelemetry, () => ({ foo: 'bar' }))
+
+      callMonitored(() => {
+        throw new Error('foo')
+      })
+
+      expect(notifySpy.calls.mostRecent().args[0].foo).toEqual('bar')
+    })
+
+    it('should add context progressively', () => {
+      const { hooks, notifySpy } = startAndSpyTelemetry()
+      hooks.register(HookNames.AssembleTelemetry, () => ({
+        application: {
+          id: 'bar',
+        },
       }))
       callMonitored(() => {
         throw new Error('foo')
       })
-      expect(notifySpy.calls.mostRecent().args[0].foo).toEqual('bar')
-
-      telemetry.setContextProvider(() => ({}))
+      hooks.register(HookNames.AssembleTelemetry, () => ({
+        session: {
+          id: '123',
+        },
+      }))
       callMonitored(() => {
         throw new Error('bar')
       })
-      expect(notifySpy.calls.mostRecent().args[0].foo).not.toBeDefined()
+
+      expect(notifySpy.calls.argsFor(0)[0].application.id).toEqual('bar')
+      expect(notifySpy.calls.argsFor(1)[0].application.id).toEqual('bar')
+      expect(notifySpy.calls.argsFor(1)[0].session.id).toEqual('123')
     })
   })
 

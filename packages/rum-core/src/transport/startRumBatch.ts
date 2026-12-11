@@ -1,18 +1,5 @@
-import type {
-  Context,
-  TelemetryEvent,
-  Observable,
-  RawError,
-  PageMayExitEvent,
-  Encoder,
-  TrackingConsentState,
-} from '@flashcatcloud/browser-core'
-import {
-  DeflateEncoderStreamId,
-  combine,
-  isTelemetryReplicationAllowed,
-  startBatchWithReplica,
-} from '@flashcatcloud/browser-core'
+import type { Observable, RawError, PageMayExitEvent, Encoder, TrackingConsentState } from '@flashcatcloud/browser-core'
+import { DeflateEncoderStreamId, combine, startBatchWithReplica } from '@flashcatcloud/browser-core'
 import type { RecorderApi } from '../boot/rumPublicApi'
 import type { RumConfiguration } from '../domain/configuration'
 import type { LifeCycle } from '../domain/lifeCycle'
@@ -24,7 +11,6 @@ import { startUnsentEventsMirror } from './unsentEventsMirror'
 export function startRumBatch(
   configuration: RumConfiguration,
   lifeCycle: LifeCycle,
-  telemetryEventObservable: Observable<TelemetryEvent & Context>,
   reportError: (error: RawError) => void,
   pageMayExitObservable: Observable<PageMayExitEvent>,
   sessionManager: RumSessionManager,
@@ -62,8 +48,6 @@ export function startRumBatch(
       batch.add(serverRumEvent)
     }
   })
-
-  telemetryEventObservable.subscribe((event) => batch.add(event, isTelemetryReplicationAllowed(configuration)))
 
   return {
     ...batch,

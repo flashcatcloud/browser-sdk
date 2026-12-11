@@ -55,6 +55,10 @@ export function startUserContext(hooks: Hooks, configuration: RumConfiguration, 
     }
   })
 
+  hooks.register(HookNames.AssembleTelemetry, ({ startTime }) => ({
+    anonymous_id: sessionManager.findTrackedSession(startTime)?.anonymousId,
+  }))
+
   return userContextManager
 }
 

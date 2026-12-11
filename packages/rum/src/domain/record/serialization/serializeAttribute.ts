@@ -34,7 +34,12 @@ export function serializeAttribute(
       case 'title':
       case 'alt':
       case 'placeholder':
+      case 'aria-label':
         return CENSORED_STRING_MARK
+      case 'name':
+        if (tagName !== 'SLOT') {
+          return CENSORED_STRING_MARK
+        }
     }
 
     // mask image URLs
@@ -54,6 +59,19 @@ export function serializeAttribute(
 
     // mask source URLs
     if (tagName === 'SOURCE' && (attributeName === 'src' || attributeName === 'srcset')) {
+      return CENSORED_IMG_MARK
+    }
+    // The `poster` is the image shown in the video's box before playback; replace it with a
+    // placeholder sized to the video so the replay keeps the same layout and rendering.
+    if (tagName === 'VIDEO' && attributeName === 'poster') {
+      const video = element as HTMLVideoElement
+      if (video.videoWidth > 0) {
+        return censoredImageForSize(video.videoWidth, video.videoHeight)
+      }
+      const { width, height } = element.getBoundingClientRect()
+      if (width > 0 || height > 0) {
+        return censoredImageForSize(width, height)
+      }
       return CENSORED_IMG_MARK
     }
 
