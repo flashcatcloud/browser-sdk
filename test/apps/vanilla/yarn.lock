@@ -6,47 +6,47 @@ __metadata:
   cacheKey: 10c0
 
 "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz::locator=app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz#../../../packages/core/package.tgz::hash=4df4c7&locator=app%40workspace%3A."
-  checksum: 10c0/08648c56c35e672aab6997593333c9e63b7dd980f632c2ef5f9eda6029ffb74afe5e6129c87149a6de242fc8e97ce513ee5001c8c4c5a26130989f4e3cdf4b90
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz#../../../packages/core/package.tgz::hash=42f402&locator=app%40workspace%3A."
+  checksum: 10c0/a1f8437cc2a16ee0551ff5c7e651242fd0c00d5e45b8c4c93c8e48589969377e7f4d8b1bac0da6fe63ef9469469bc8a4593ba4fcc62d03c68bc5b1917fbf1494
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-logs@file:../../../packages/logs/package.tgz::locator=app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-logs@file:../../../packages/logs/package.tgz#../../../packages/logs/package.tgz::hash=9e9265&locator=app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-logs@file:../../../packages/logs/package.tgz#../../../packages/logs/package.tgz::hash=0e98d6&locator=app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
+    "@flashcatcloud/browser-core": "npm:0.8.0"
   peerDependencies:
-    "@flashcatcloud/browser-rum": 0.7.1
+    "@flashcatcloud/browser-rum": 0.8.0
   peerDependenciesMeta:
     "@flashcatcloud/browser-rum":
       optional: true
-  checksum: 10c0/6c52a12e80ba258a67324bd7320d07f9966dde64114b3e4203c54d8a391f2a4227a08acc2025fce9a93d7ef8b20906e2c3c5c3882b853ee75fa083df84bd84e9
+  checksum: 10c0/6144da744a600ec2044e8a809a15d067839603a7247fbbfb9b8c058231f4a56a2e250dd89ed0ddf916c5595d7aed417f6a4eda9202e1a8a124f9b33a2294dd7e
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz::locator=app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz#../../../packages/rum-core/package.tgz::hash=c0f231&locator=app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz#../../../packages/rum-core/package.tgz::hash=33f555&locator=app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
-  checksum: 10c0/856998ff8ca31ad6a6cfc601a48be157bbb3307fdde920b5436c489cb1c05e6b56693c5bb8eaa3357144c5f3d1c4c94f78cc64c3cbedfe52f6d31ae1077342f7
+    "@flashcatcloud/browser-core": "npm:0.8.0"
+  checksum: 10c0/722b9424744692b6dbac5eaca28804e31320877e1aa8aed169512b8655b6856ca96cde056aeb6a6da3d102fc315266f33d26bfae8c58c02d12e408e94c2b473b
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz::locator=app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz#../../../packages/rum/package.tgz::hash=ebfd93&locator=app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz#../../../packages/rum/package.tgz::hash=70ce56&locator=app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
-    "@flashcatcloud/browser-rum-core": "npm:0.7.1"
+    "@flashcatcloud/browser-core": "npm:0.8.0"
+    "@flashcatcloud/browser-rum-core": "npm:0.8.0"
   peerDependencies:
-    "@flashcatcloud/browser-logs": 0.7.1
+    "@flashcatcloud/browser-logs": 0.8.0
   peerDependenciesMeta:
     "@flashcatcloud/browser-logs":
       optional: true
-  checksum: 10c0/84606777c47b5466ef63284d7f33de231fa2c95aafc19d3abf94e72759c4b98e1befaabdbf1d236ddaef8e514dc7865bb54f8c7b830a9685258776f4f3ba42ec
+  checksum: 10c0/951f4fc7e81165dbac29cedb4e6d6652672b2ca3ae3b80a1ff9de37ea2397376d2c99ac4afc70b1c3b110a5eb17f4682940588bb3331ceb1d098b57358ee6203
   languageName: node
   linkType: hard
 

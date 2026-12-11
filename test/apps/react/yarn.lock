@@ -6,27 +6,27 @@ __metadata:
   cacheKey: 10c0
 
 "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz::locator=react-app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz#../../../packages/core/package.tgz::hash=4df4c7&locator=react-app%40workspace%3A."
-  checksum: 10c0/08648c56c35e672aab6997593333c9e63b7dd980f632c2ef5f9eda6029ffb74afe5e6129c87149a6de242fc8e97ce513ee5001c8c4c5a26130989f4e3cdf4b90
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-core@file:../../../packages/core/package.tgz#../../../packages/core/package.tgz::hash=42f402&locator=react-app%40workspace%3A."
+  checksum: 10c0/a1f8437cc2a16ee0551ff5c7e651242fd0c00d5e45b8c4c93c8e48589969377e7f4d8b1bac0da6fe63ef9469469bc8a4593ba4fcc62d03c68bc5b1917fbf1494
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz::locator=react-app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz#../../../packages/rum-core/package.tgz::hash=c0f231&locator=react-app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-rum-core@file:../../../packages/rum-core/package.tgz#../../../packages/rum-core/package.tgz::hash=33f555&locator=react-app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
-  checksum: 10c0/856998ff8ca31ad6a6cfc601a48be157bbb3307fdde920b5436c489cb1c05e6b56693c5bb8eaa3357144c5f3d1c4c94f78cc64c3cbedfe52f6d31ae1077342f7
+    "@flashcatcloud/browser-core": "npm:0.8.0"
+  checksum: 10c0/722b9424744692b6dbac5eaca28804e31320877e1aa8aed169512b8655b6856ca96cde056aeb6a6da3d102fc315266f33d26bfae8c58c02d12e408e94c2b473b
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-rum-react@file:../../../packages/rum-react/package.tgz::locator=react-app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-rum-react@file:../../../packages/rum-react/package.tgz#../../../packages/rum-react/package.tgz::hash=c18775&locator=react-app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-rum-react@file:../../../packages/rum-react/package.tgz#../../../packages/rum-react/package.tgz::hash=1407dd&locator=react-app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
-    "@flashcatcloud/browser-rum-core": "npm:0.7.1"
+    "@flashcatcloud/browser-core": "npm:0.8.0"
+    "@flashcatcloud/browser-rum-core": "npm:0.8.0"
   peerDependencies:
     react: 18 || 19
     react-router-dom: 6 || 7
@@ -39,22 +39,22 @@ __metadata:
       optional: true
     react-router-dom:
       optional: true
-  checksum: 10c0/5605ed5458bd20d1b818ad428a024731188080e990ce34828e24c74cdc19cafaf65afbb97cd5c61e0f4d0dca3b78fcf8499ac5a952e0af435b81f3925662cbfd
+  checksum: 10c0/253f71709f4c98361dace736a03592859097e4040010e962a2c0f2c1fbca25848d8f5f54713ebdb0ffdf5f9b1edd2a8b5b272dcdb36643d0216951da5eaf6625
   languageName: node
   linkType: hard
 
 "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz::locator=react-app%40workspace%3A.":
-  version: 0.7.1
-  resolution: "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz#../../../packages/rum/package.tgz::hash=ebfd93&locator=react-app%40workspace%3A."
+  version: 0.8.0
+  resolution: "@flashcatcloud/browser-rum@file:../../../packages/rum/package.tgz#../../../packages/rum/package.tgz::hash=70ce56&locator=react-app%40workspace%3A."
   dependencies:
-    "@flashcatcloud/browser-core": "npm:0.7.1"
-    "@flashcatcloud/browser-rum-core": "npm:0.7.1"
+    "@flashcatcloud/browser-core": "npm:0.8.0"
+    "@flashcatcloud/browser-rum-core": "npm:0.8.0"
   peerDependencies:
-    "@flashcatcloud/browser-logs": 0.7.1
+    "@flashcatcloud/browser-logs": 0.8.0
   peerDependenciesMeta:
     "@flashcatcloud/browser-logs":
       optional: true
-  checksum: 10c0/84606777c47b5466ef63284d7f33de231fa2c95aafc19d3abf94e72759c4b98e1befaabdbf1d236ddaef8e514dc7865bb54f8c7b830a9685258776f4f3ba42ec
+  checksum: 10c0/951f4fc7e81165dbac29cedb4e6d6652672b2ca3ae3b80a1ff9de37ea2397376d2c99ac4afc70b1c3b110a5eb17f4682940588bb3331ceb1d098b57358ee6203
   languageName: node
   linkType: hard
 

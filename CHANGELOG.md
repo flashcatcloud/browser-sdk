@@ -18,6 +18,63 @@
 
 ---
 
+## v0.8.0
+
+**Public Changes:**
+
+- ✨ [RUM] collect errors, `console.error` calls, fetch and XHR requests that happen before RUM starts. They are kept from the moment the SDK loads (up to 500 entries) and reported once RUM starts, including while RUM waits for `init()`, the remote configuration, a manual `startView()` or tracking consent. [RUM] [RUM-REACT] [RUM-SLIM]
+- ✨ [LOGS] collect runtime errors from the moment the SDK loads. Before `init()` every console method is instrumented; after `init()` only the methods listed in `forwardConsoleLogs` stay instrumented. [LOGS]
+- ✨ [RUM] break LCP and INP down into phases. `view.performance.lcp.sub_parts` reports `load_delay`, `load_time` and `render_delay`, which add up to the LCP together with `view.first_byte`; `view.performance.inp.sub_parts` reports `input_delay`, `processing_duration` and `presentation_delay`, which add up to the INP. [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] ignore `__proto__` keys when reading contexts and SDK state from `localStorage`, cookies and the remote configuration, so a crafted stored value can no longer modify `Object.prototype`. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] stop sending logs and SDK telemetry once tracking consent is withdrawn. SDK telemetry is now sent in its own requests, to the same endpoint. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] remove the anonymous id from the session cookie when tracking consent is not granted, and create a new one when the session cookie is changed without it. [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] Session Replay: mask `aria-label`, `name` and `<video poster>` under the `mask` privacy levels, and keep the `name` of `<slot>` elements, which shadow DOM relies on. [RUM]
+
+**Internal Changes:**
+
+- ✨ feat: enable INP subparts collection by default ([#4371](https://github.com/DataDog/browser-sdk/pull/4371)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- ✨ feat: enable LCP subparts collection by default ([#4368](https://github.com/DataDog/browser-sdk/pull/4368)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- ✨ [RUM-10145] collect errors on module evaluation ([#3622](https://github.com/DataDog/browser-sdk/pull/3622)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 show view_update events in the developer extension
+- 🐛 prevent log reporting after consent revocation ([#3680](https://github.com/DataDog/browser-sdk/pull/3680)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [RUMS-6434] Do not mask `<slot>` name attribute in session replay ([#5141](https://github.com/DataDog/browser-sdk/pull/5141)) [RUM]
+- 🐛 [RUM-SR] Mask <video poster> under MASK privacy levels ([#5297](https://github.com/DataDog/browser-sdk/pull/5297)) [RUM]
+- 🐛 Regenerate anonymousId when session cookie is altered without preserving aid ([#4203](https://github.com/DataDog/browser-sdk/pull/4203)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [RUM-11850] Remove anonymous Id when consent is not granted ([#3883](https://github.com/DataDog/browser-sdk/pull/3883)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 read the fork's own stored state through tryJsonParse [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [VULN-81506] fix prototype pollution via mergeInto and tryJsonParse ([#4820](https://github.com/DataDog/browser-sdk/pull/4820)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [RUM-19299] Only instrument the console APIs that are collected ([#5182](https://github.com/DataDog/browser-sdk/pull/5182)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 honor strictest allowUntrustedEvents policy in XHR observable ([#4611](https://github.com/DataDog/browser-sdk/pull/4611)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Fix InvalidStateError when tracing buffered XHR requests ([#4423](https://github.com/DataDog/browser-sdk/pull/4423)) [RUM] [RUM-REACT] [RUM-SLIM]
+- ✅ [RUM-10146] mock global performance buffer when mocking PerformanceObserver ([#3752](https://github.com/DataDog/browser-sdk/pull/3752)) [RUM] [RUM-REACT] [RUM-SLIM]
+- Merge pull request #79 from flashcatcloud/fix/upstream-security-sync
+- Merge pull request #81 from flashcatcloud/feat/rum-vitals-subparts-upstream
+- Merge pull request #77 from flashcatcloud/feat/rum-early-data-upstream
+- 🏷️ update rum-events-format ([#3923](https://github.com/DataDog/browser-sdk/pull/3923))
+- ⚗️feat: collect INP sub-parts RUM-14310 ([#4158](https://github.com/DataDog/browser-sdk/pull/4158)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- ⚗️ feat: collect LCP subparts RUM-13818 ([#4104](https://github.com/DataDog/browser-sdk/pull/4104)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🏷️ update rum-events-format ([#3847](https://github.com/DataDog/browser-sdk/pull/3847)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- ♻️ [RUM-10900] Introduce assemble telemetry hook ([#3685](https://github.com/DataDog/browser-sdk/pull/3685)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🔈 [RUM-10284] collect telemetry before starting the session manager ([#3602](https://github.com/DataDog/browser-sdk/pull/3602)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- Extend masking cases to include aria-label and name ([#3961](https://github.com/DataDog/browser-sdk/pull/3961)) [RUM]
+- ♻️ Route fetch, XHR, and console through bufferedDataObservable ([#4470](https://github.com/DataDog/browser-sdk/pull/4470)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- Merge pull request #74 from flashcatcloud/test/before-sampling-reentry
+- test(rum-core): cover beforeSampling reaching back into the session [RUM] [RUM-REACT] [RUM-SLIM]
+- Merge pull request #72 from flashcatcloud/docs/release-process
+- Merge pull request #71 from flashcatcloud/docs/changelog-public-0.7
+- docs(release): keep the version when preflight fails
+- ci(release): read-only token by default and pin the DingTalk action
+- ci(release): release only from the publish branch
+- ci(release): stop yarn release without public notes and notify on Release failures
+- docs(changelog): add the public changes of v0.7.0 and v0.7.1
+- Merge pull request #70 from flashcatcloud/docs/agents-release-notes
+- docs: add release notes rules to AGENTS.md
+- Merge pull request #64 from flashcatcloud/feat/release-notes-from-changelog
+- ci(release): keep the notes file out of the tree and survive long Internal sections
+- ci(release): mark prerelease GitHub Releases and document the Public notes step
+- Merge remote-tracking branch 'origin/publish' into feat/release-notes-from-changelog
+- ci(release): publish the CHANGELOG public notes as the GitHub Release
+
 ## v0.7.1
 
 **Public Changes:**
