@@ -11,6 +11,7 @@ import {
   monitor,
   noop,
   setTimeout,
+  tryJsonParse,
 } from '@flashcatcloud/browser-core'
 import type { PendingMessages, TimeoutId, TrackingConsentState } from '@flashcatcloud/browser-core'
 import type { RumConfiguration } from '../domain/configuration'
@@ -422,12 +423,8 @@ export function groupRecovery(parts: RecoveryPart[], maxBytes: number) {
 }
 
 function sessionIdOf(message: string): string | undefined {
-  try {
-    const event = JSON.parse(message) as { session?: { id?: unknown } }
-    return event.session && typeof event.session.id === 'string' ? event.session.id : undefined
-  } catch {
-    return undefined
-  }
+  const id = tryJsonParse<{ session?: { id?: unknown } }>(message)?.session?.id
+  return typeof id === 'string' ? id : undefined
 }
 
 function sumBytes(messages: string[]) {

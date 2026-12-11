@@ -17,6 +17,7 @@ import {
   round,
   setInterval,
   startSessionManager,
+  tryJsonParse,
 } from '@flashcatcloud/browser-core'
 import type { RemoteConfigValues, RumConfiguration } from './configuration'
 import { isPrivacyLevel, isRate, isVersion, readRemoteConfig } from './configuration'
@@ -909,9 +910,9 @@ function readDrawRecord(configuration: RumConfiguration, sessionId: string): Dra
   let record: ({ id: string } & DrawnConfiguration) | undefined
   try {
     const stored = localStorage.getItem(configuration.drawStoreKey)
-    record = stored ? (JSON.parse(stored) as { id: string } & DrawnConfiguration) : undefined
+    record = stored ? tryJsonParse<{ id: string } & DrawnConfiguration>(stored) : undefined
   } catch {
-    // Storage unavailable, or holding something we did not write.
+    // Storage unavailable.
     return undefined
   }
   if (!record || typeof record !== 'object' || record.id !== sessionId) {
