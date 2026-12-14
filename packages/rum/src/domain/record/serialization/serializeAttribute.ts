@@ -109,9 +109,10 @@ export function serializeAttribute(
   return attributeValue
 }
 
-// Matches `[data-foo="bar"]` style exact-value attribute selectors, as serialized by the CSSOM.
+// Matches `[data-foo="bar"]` style exact-value attribute selectors (with an optional `i`/`s` flag),
+// as serialized by the CSSOM.
 const DATA_ATTRIBUTE_SELECTOR_REGEX =
-  /\[\s*(data-[\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([\w-]+))\s*\]/g
+  /\[\s*(data-[\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([\w-]+))\s*(?:[is]\s*)?\]/gi
 
 interface StyleSheetSelectorCache {
   ruleCount: number
@@ -128,15 +129,23 @@ function isStyledAttributeValue(element: Element, attributeName: string, attribu
   return styleSheets.some((styleSheet) => getStyleSheetSelectorPairs(styleSheet).has(pair))
 }
 
+const UNREADABLE_STYLESHEET_CACHE: StyleSheetSelectorCache = { ruleCount: -1, pairs: new Set() }
+
+// Pairs are recomputed when the top-level rule count changes. Rules inserted inside a grouping
+// rule (e.g. `@layer`) are not picked up until then: their values stay masked.
 function getStyleSheetSelectorPairs(styleSheet: CSSStyleSheet): Set<string> {
+  let cache = styleSheetSelectorCaches.get(styleSheet)
+  if (cache === UNREADABLE_STYLESHEET_CACHE) {
+    return cache.pairs
+  }
   let rules: CSSRuleList
   try {
     rules = styleSheet.cssRules
   } catch {
-    // cross-origin stylesheets can't be read
-    return new Set()
+    // cross-origin stylesheets can't be read; remember it to avoid throwing on every attribute
+    styleSheetSelectorCaches.set(styleSheet, UNREADABLE_STYLESHEET_CACHE)
+    return UNREADABLE_STYLESHEET_CACHE.pairs
   }
-  let cache = styleSheetSelectorCaches.get(styleSheet)
   if (!cache || cache.ruleCount !== rules.length) {
     cache = { ruleCount: rules.length, pairs: new Set() }
     collectSelectorPairs(rules, cache.pairs)
@@ -153,7 +162,7 @@ function collectSelectorPairs(rules: CSSRuleList, pairs: Set<string>) {
       let match: RegExpExecArray | null
       while ((match = DATA_ATTRIBUTE_SELECTOR_REGEX.exec(selectorText))) {
         const value = match[2] ?? match[3] ?? match[4]
-        pairs.add(`${match[1]}=${value.replace(/\\(.)/g, '$1')}`)
+        pairs.add(`${match[1].toLowerCase()}=${value.replace(/\\(.)/g, '$1')}`)
       }
     }
     // grouping rules (@media, @layer, @supports...) and nested style rules

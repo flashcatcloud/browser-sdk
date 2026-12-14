@@ -94,6 +94,11 @@ describe('serializeAttribute', () => {
       expect(serializeMasked('data-side', 'right')).toBe('right')
     })
 
+    it('handles case-sensitivity flags and upper-case attribute names', () => {
+      style.textContent = '[data-Align="start" i] { color: red; }'
+      expect(serializeMasked('data-align', 'start')).toBe('start')
+    })
+
     it('handles escaped values', () => {
       style.textContent = '[data-label="a\\"b"] { color: red; }'
       expect(serializeMasked('data-label', 'a"b')).toBe('a"b')
