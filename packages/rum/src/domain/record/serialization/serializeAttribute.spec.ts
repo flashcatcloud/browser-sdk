@@ -52,6 +52,86 @@ describe('serializeAttribute', () => {
     expect(serializeAttribute(node, NodePrivacyLevel.MASK, 'data-foo', DEFAULT_CONFIGURATION)).toBe('***')
   })
 
+  describe('data attributes matched by a stylesheet selector', () => {
+    let style: HTMLStyleElement
+    let node: HTMLElement
+
+    beforeEach(() => {
+      style = document.createElement('style')
+      document.head.appendChild(style)
+      node = document.createElement('div')
+      document.body.appendChild(node)
+    })
+
+    afterEach(() => {
+      style.remove()
+      node.remove()
+    })
+
+    function serializeMasked(attributeName: string, attributeValue: string) {
+      node.setAttribute(attributeName, attributeValue)
+      return serializeAttribute(node, NodePrivacyLevel.MASK, attributeName, DEFAULT_CONFIGURATION)
+    }
+
+    it('keeps the value when the exact name/value pair is styled', () => {
+      style.textContent = '.a[data-orientation="horizontal"] { flex-direction: column; }'
+      expect(serializeMasked('data-orientation', 'horizontal')).toBe('horizontal')
+    })
+
+    it('masks other values of a styled attribute', () => {
+      style.textContent = '.a[data-orientation="horizontal"] { flex-direction: column; }'
+      expect(serializeMasked('data-orientation', 'vertical')).toBe('***')
+    })
+
+    it('masks attributes that are only styled by presence or partial match', () => {
+      style.textContent = '[data-user] { color: red; } [data-email^="john"] { color: red; }'
+      expect(serializeMasked('data-user', 'john')).toBe('***')
+      expect(serializeMasked('data-email', 'john@example.com')).toBe('***')
+    })
+
+    it('finds selectors nested in grouping rules', () => {
+      style.textContent = '@layer utilities { @media (min-width: 0px) { .b[data-side="right"] { translate: 10px; } } }'
+      expect(serializeMasked('data-side', 'right')).toBe('right')
+    })
+
+    it('handles case-sensitivity flags and upper-case attribute names', () => {
+      style.textContent = '[data-Align="start" i] { color: red; }'
+      expect(serializeMasked('data-align', 'start')).toBe('start')
+    })
+
+    it('handles escaped values', () => {
+      style.textContent = '[data-label="a\\"b"] { color: red; }'
+      expect(serializeMasked('data-label', 'a"b')).toBe('a"b')
+    })
+
+    it('picks up rules inserted after a previous serialization', () => {
+      style.textContent = '.c { color: red; }'
+      expect(serializeMasked('data-state', 'open')).toBe('***')
+      style.sheet!.insertRule('[data-state="open"] { color: blue; }')
+      expect(serializeMasked('data-state', 'open')).toBe('open')
+    })
+
+    it('looks at adopted stylesheets', () => {
+      if (!('adoptedStyleSheets' in document)) {
+        pending('adoptedStyleSheets not supported')
+      }
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync('[data-variant="underline"] { color: red; }')
+      document.adoptedStyleSheets = [sheet]
+      try {
+        expect(serializeMasked('data-variant', 'underline')).toBe('underline')
+      } finally {
+        document.adoptedStyleSheets = []
+      }
+    })
+
+    it('does not unmask on allow-listed pairs when the privacy level is hidden', () => {
+      style.textContent = '[data-orientation="horizontal"] { color: red; }'
+      node.setAttribute('data-orientation', 'horizontal')
+      expect(serializeAttribute(node, NodePrivacyLevel.HIDDEN, 'data-orientation', DEFAULT_CONFIGURATION)).toBeNull()
+    })
+  })
+
   describe('attributes used to generate CSS selectors', () => {
     it('does not mask the default programmatic action name attributes', () => {
       const node = document.createElement('div')
