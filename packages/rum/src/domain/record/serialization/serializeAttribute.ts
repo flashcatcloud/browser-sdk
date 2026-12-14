@@ -80,9 +80,14 @@ export function serializeAttribute(
       return CENSORED_STRING_MARK
     }
 
-    // mask data-* attributes
-    if (attributeValue && attributeName.startsWith('data-')) {
-      // Exception: it's safe to reveal the `${PRIVACY_ATTR_NAME}` attr
+    // mask data-* attributes, unless the page styles this exact name/value pair: the value is then
+    // already part of the recorded stylesheets, and replaying it is required for the rule to match
+    // (e.g. `[data-orientation="horizontal"]` emitted by Tailwind `data-[...]` variants).
+    if (
+      attributeValue &&
+      attributeName.startsWith('data-') &&
+      !isStyledAttributeValue(element, attributeName, attributeValue)
+    ) {
       return CENSORED_STRING_MARK
     }
 
@@ -102,4 +107,59 @@ export function serializeAttribute(
   }
 
   return attributeValue
+}
+
+// Matches `[data-foo="bar"]` style exact-value attribute selectors, as serialized by the CSSOM.
+const DATA_ATTRIBUTE_SELECTOR_REGEX =
+  /\[\s*(data-[\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([\w-]+))\s*\]/g
+
+interface StyleSheetSelectorCache {
+  ruleCount: number
+  pairs: Set<string>
+}
+
+const styleSheetSelectorCaches = new WeakMap<CSSStyleSheet, StyleSheetSelectorCache>()
+
+function isStyledAttributeValue(element: Element, attributeName: string, attributeValue: string) {
+  // A detached element is its own root and has no stylesheets
+  const root = element.getRootNode() as Partial<DocumentOrShadowRoot>
+  const pair = `${attributeName}=${attributeValue}`
+  const styleSheets = Array.from(root.styleSheets || []).concat(root.adoptedStyleSheets || [])
+  return styleSheets.some((styleSheet) => getStyleSheetSelectorPairs(styleSheet).has(pair))
+}
+
+function getStyleSheetSelectorPairs(styleSheet: CSSStyleSheet): Set<string> {
+  let rules: CSSRuleList
+  try {
+    rules = styleSheet.cssRules
+  } catch {
+    // cross-origin stylesheets can't be read
+    return new Set()
+  }
+  let cache = styleSheetSelectorCaches.get(styleSheet)
+  if (!cache || cache.ruleCount !== rules.length) {
+    cache = { ruleCount: rules.length, pairs: new Set() }
+    collectSelectorPairs(rules, cache.pairs)
+    styleSheetSelectorCaches.set(styleSheet, cache)
+  }
+  return cache.pairs
+}
+
+function collectSelectorPairs(rules: CSSRuleList, pairs: Set<string>) {
+  for (const rule of Array.from(rules)) {
+    const selectorText = (rule as CSSStyleRule).selectorText
+    if (selectorText && selectorText.includes('[data-')) {
+      DATA_ATTRIBUTE_SELECTOR_REGEX.lastIndex = 0
+      let match: RegExpExecArray | null
+      while ((match = DATA_ATTRIBUTE_SELECTOR_REGEX.exec(selectorText))) {
+        const value = match[2] ?? match[3] ?? match[4]
+        pairs.add(`${match[1]}=${value.replace(/\\(.)/g, '$1')}`)
+      }
+    }
+    // grouping rules (@media, @layer, @supports...) and nested style rules
+    const childRules = (rule as CSSGroupingRule).cssRules
+    if (childRules) {
+      collectSelectorPairs(childRules, pairs)
+    }
+  }
 }
