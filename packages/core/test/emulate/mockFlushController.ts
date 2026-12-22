@@ -1,10 +1,12 @@
 import { Observable } from '../../src/tools/observable'
+import type { PageExitReason } from '../../src/browser/pageMayExitObservable'
 import type { FlushEvent, FlushController, FlushReason } from '../../src/transport'
 
 export type MockFlushController = ReturnType<typeof createMockFlushController>
 
 export function createMockFlushController() {
   const flushObservable = new Observable<FlushEvent>()
+  const preparePageExitFlushObservable = new Observable<PageExitReason>()
   let currentMessagesCount = 0
   let currentBytesCount = 0
 
@@ -20,12 +22,6 @@ export function createMockFlushController() {
       .and.callFake((messageBytesCountDiff = 0) => {
         currentBytesCount += messageBytesCountDiff
       }),
-    notifyAfterRemoveMessage: jasmine
-      .createSpy<FlushController['notifyAfterRemoveMessage']>()
-      .and.callFake((messageBytesCount) => {
-        currentBytesCount -= messageBytesCount
-        currentMessagesCount -= 1
-      }),
     get messagesCount() {
       return currentMessagesCount
     },
@@ -33,6 +29,7 @@ export function createMockFlushController() {
       return currentBytesCount
     },
     flushObservable,
+    preparePageExitFlushObservable,
     flush(reason: FlushReason) {
       if (currentMessagesCount > 0) {
         controller.notifyFlush(reason)

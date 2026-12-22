@@ -33,7 +33,17 @@ export function createFlushController({
   pageMayExitObservable,
   sessionExpireObservable,
 }: FlushControllerOptions) {
-  const pageMayExitSubscription = pageMayExitObservable.subscribe((event) => flush(event.reason))
+  let forcedFlushReason: FlushReason | undefined
+  const preparePageExitFlushObservable = new Observable<PageExitReason>()
+  const pageMayExitSubscription = pageMayExitObservable.subscribe((event) => {
+    forcedFlushReason = event.reason
+    try {
+      preparePageExitFlushObservable.notify(event.reason)
+    } finally {
+      forcedFlushReason = undefined
+    }
+    flush(event.reason)
+  })
   const sessionExpireSubscription = sessionExpireObservable.subscribe(() => flush('session_expire'))
 
   const flushObservable = new Observable<FlushEvent>(() => () => {
@@ -80,6 +90,7 @@ export function createFlushController({
   return {
     flush,
     flushObservable,
+    preparePageExitFlushObservable,
     get messagesCount() {
       return currentMessagesCount
     },
@@ -95,7 +106,7 @@ export function createFlushController({
      */
     notifyBeforeAddMessage(estimatedMessageBytesCount: number) {
       if (currentBytesCount + estimatedMessageBytesCount >= bytesLimit) {
-        flush('bytes_limit')
+        flush(forcedFlushReason ?? 'bytes_limit')
       }
       // Consider the message to be added now rather than in `notifyAfterAddMessage`, because if no
       // message was added yet and `notifyAfterAddMessage` is called asynchronously, we still want
@@ -118,27 +129,9 @@ export function createFlushController({
       currentBytesCount += messageBytesCountDiff
 
       if (currentMessagesCount >= messagesLimit) {
-        flush('messages_limit')
+        flush(forcedFlushReason ?? 'messages_limit')
       } else if (currentBytesCount >= bytesLimit) {
-        flush('bytes_limit')
-      }
-    },
-
-    /**
-     * Notifies that a message was removed from a pool of pending messages waiting to be flushed.
-     *
-     * This function needs to be called synchronously, right after removing the message, so no flush
-     * event can happen after removing the message and before `notifyAfterRemoveMessage`.
-     *
-     * @param messageBytesCount: the message bytes count that was added to the pool. Should
-     * correspond to the sum of bytes counts passed to `notifyBeforeAddMessage` and
-     * `notifyAfterAddMessage`.
-     */
-    notifyAfterRemoveMessage(messageBytesCount: number) {
-      currentBytesCount -= messageBytesCount
-      currentMessagesCount -= 1
-      if (currentMessagesCount === 0) {
-        cancelDurationLimitTimeout()
+        flush(forcedFlushReason ?? 'bytes_limit')
       }
     },
   }

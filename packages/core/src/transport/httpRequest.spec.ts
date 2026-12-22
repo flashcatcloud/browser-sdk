@@ -204,8 +204,56 @@ describe('httpRequest', () => {
       expect(requests[0].type).toBe('sendBeacon')
     })
 
-    it('should use fetch over sendBeacon when the bytes count is too high', async () => {
-      request.sendOnExit({ data: '{"foo":"bar1"}\n{"foo":"bar2"}', bytesCount: BATCH_BYTES_LIMIT })
+    it('should use fetch over sendBeacon for a single message over the bytes limit', async () => {
+      const bigMessage = createMessage(BATCH_BYTES_LIMIT)
+      request.sendOnExit({ data: bigMessage, bytesCount: bigMessage.length })
+
+      await interceptor.waitForAllFetchCalls()
+
+      expect(requests.length).toEqual(1)
+      expect(requests[0].type).toBe('fetch')
+    })
+
+    it('should split messages over the bytes limit into several sendBeacon requests', () => {
+      if (!interceptor.isSendBeaconSupported()) {
+        pending('no sendBeacon support')
+      }
+
+      const message = createMessage(BATCH_BYTES_LIMIT * 0.4)
+      const data = [message, message, message].join('\n')
+
+      request.sendOnExit({ data, bytesCount: data.length })
+
+      expect(requests.map(({ type, body }) => ({ type, body }))).toEqual([
+        { type: 'sendBeacon', body: `${message}\n${message}` },
+        { type: 'sendBeacon', body: message },
+      ])
+    })
+
+    it('should only use fetch for a split part made of a single message over the bytes limit', async () => {
+      if (!interceptor.isSendBeaconSupported()) {
+        pending('no sendBeacon support')
+      }
+
+      const smallMessage = createMessage(20)
+      const bigMessage = createMessage(BATCH_BYTES_LIMIT)
+      const data = [smallMessage, bigMessage, smallMessage].join('\n')
+
+      request.sendOnExit({ data, bytesCount: data.length })
+
+      await interceptor.waitForAllFetchCalls()
+
+      expect(requests.map(({ type, body }) => ({ type, body }))).toEqual([
+        { type: 'sendBeacon', body: smallMessage },
+        { type: 'fetch', body: bigMessage },
+        { type: 'sendBeacon', body: smallMessage },
+      ])
+    })
+
+    it('should not split a payload that is not a string', async () => {
+      const data = new Blob([createMessage(BATCH_BYTES_LIMIT)])
+
+      request.sendOnExit({ data, bytesCount: data.size, encoding: 'deflate' })
 
       await interceptor.waitForAllFetchCalls()
 
@@ -246,6 +294,11 @@ describe('httpRequest', () => {
       expect(requests[0].type).toBe('fetch')
     })
   })
+
+  function createMessage(bytesCount: number) {
+    const emptyMessage = '{"foo":""}'
+    return `{"foo":"${'a'.repeat(Math.floor(bytesCount) - emptyMessage.length)}"}`
+  }
 })
 
 describe('httpRequest intake parameters', () => {

@@ -154,12 +154,18 @@ export function createBatch({
     : noop
 
   function push(serializedMessage: string, estimatedMessageBytesCount: number, key?: string) {
-    flushController.notifyBeforeAddMessage(estimatedMessageBytesCount)
-
     if (key !== undefined) {
+      let bytesDiff: number
+      if (upsertBuffer[key] !== undefined) {
+        bytesDiff = estimatedMessageBytesCount - encoder.estimateEncodedBytesCount(upsertBuffer[key])
+      } else {
+        flushController.notifyBeforeAddMessage(estimatedMessageBytesCount)
+        bytesDiff = 0
+      }
       upsertBuffer[key] = serializedMessage
-      flushController.notifyAfterAddMessage()
+      flushController.notifyAfterAddMessage(bytesDiff)
     } else {
+      flushController.notifyBeforeAddMessage(estimatedMessageBytesCount)
       if (onPendingChange) {
         pendingAdded.push(serializedMessage)
       }
@@ -168,17 +174,6 @@ export function createBatch({
       })
     }
     notifyPendingChange()
-  }
-
-  function hasMessageFor(key?: string): key is string {
-    return key !== undefined && upsertBuffer[key] !== undefined
-  }
-
-  function remove(key: string) {
-    const removedMessage = upsertBuffer[key]
-    delete upsertBuffer[key]
-    const messageBytesCount = encoder.estimateEncodedBytesCount(removedMessage)
-    flushController.notifyAfterRemoveMessage(messageBytesCount)
   }
 
   function addOrUpdate(message: Context, key?: string) {
@@ -191,10 +186,6 @@ export function createBatch({
         `Discarded a message whose size was bigger than the maximum allowed size ${messageBytesLimit}KB. ${MORE_DETAILS} ${DOCS_TROUBLESHOOTING}/#technical-limitations`
       )
       return
-    }
-
-    if (hasMessageFor(key)) {
-      remove(key)
     }
 
     push(serializedMessage, estimatedMessageBytesCount, key)

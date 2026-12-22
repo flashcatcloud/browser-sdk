@@ -2,7 +2,10 @@ import type { EndpointBuilder } from '../domain/configuration'
 import type { Context } from '../tools/serialisation/context'
 import { monitor, monitorError } from '../tools/monitor'
 import type { RawError } from '../domain/error/error.types'
+import { computeBytesCount } from '../tools/utils/byteUtils'
 import { newRetryState, sendWithRetryStrategy } from './sendWithRetryStrategy'
+
+const MESSAGE_SEPARATOR_BYTES_COUNT = 1
 
 /**
  * Use POST request without content type to:
@@ -71,9 +74,46 @@ export function createHttpRequest(
      * keep using sendBeaconStrategy on exit
      */
     sendOnExit: (payload: Payload) => {
-      sendBeaconStrategy(endpointBuilder, bytesLimit, payload)
+      for (const beaconPayload of splitPayloadForBeacon(payload, bytesLimit)) {
+        sendBeaconStrategy(endpointBuilder, bytesLimit, beaconPayload)
+      }
     },
   }
+}
+
+/**
+ * sendBeacon is only used for payloads under the bytes limit. A bigger payload falls back to a
+ * plain fetch, which the page unload can cancel (WebKit cancels it as soon as a navigation starts).
+ * A batch flushed on page exit can go over the limit, e.g. when the final view update grows the
+ * view already in the batch. Split such a payload at message boundaries into parts under the limit,
+ * so each part can still be sent with sendBeacon. A single message over the limit can't be split.
+ */
+function splitPayloadForBeacon(payload: Payload, bytesLimit: number): Payload[] {
+  if (payload.bytesCount < bytesLimit || typeof payload.data !== 'string') {
+    return [payload]
+  }
+
+  const payloads: Payload[] = []
+  let messages: string[] = []
+  let bytesCount = 0
+
+  for (const message of payload.data.split('\n')) {
+    const messageBytesCount = computeBytesCount(message)
+    if (messages.length > 0 && bytesCount + MESSAGE_SEPARATOR_BYTES_COUNT + messageBytesCount >= bytesLimit) {
+      payloads.push({ ...payload, data: messages.join('\n'), bytesCount })
+      messages = []
+      bytesCount = 0
+    }
+    bytesCount += (messages.length > 0 ? MESSAGE_SEPARATOR_BYTES_COUNT : 0) + messageBytesCount
+    messages.push(message)
+  }
+
+  if (payloads.length === 0) {
+    return [payload]
+  }
+
+  payloads.push({ ...payload, data: messages.join('\n'), bytesCount })
+  return payloads
 }
 
 function sendBeaconStrategy(endpointBuilder: EndpointBuilder, bytesLimit: number, payload: Payload) {
