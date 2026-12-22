@@ -5,7 +5,6 @@ import type {
   ContextManager,
   BoundedBuffer,
   Duration,
-  TimeStamp,
 } from '@flashcatcloud/browser-core'
 import {
   createBoundedBuffer,
@@ -310,9 +309,9 @@ export function createPreStartStrategy(
       bufferApiCalls.add((startRumResult) => startRumResult.addTiming(name, time))
     },
 
-    setLoadingTime: ((callTimestamp?: TimeStamp) => {
+    setLoadingTime(callTimestamp = timeStampNow()) {
       bufferApiCalls.add((startRumResult) => startRumResult.setLoadingTime(callTimestamp))
-    }) as Strategy['setLoadingTime'],
+    },
 
     startView(options, startClocks = clocksNow()) {
       const callback = (startRumResult: StartRumResult) => {

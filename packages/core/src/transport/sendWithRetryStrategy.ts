@@ -109,7 +109,7 @@ function send(
   state.bandwidthMonitor.add(payload)
   sendStrategy(payload, (response) => {
     state.bandwidthMonitor.remove(payload)
-    state.endpointResponded = state.endpointResponded || response.status !== 0
+    state.endpointResponded ||= response.status !== 0
     if (!shouldRetryRequest(response, state.retryPolicy, state.endpointResponded)) {
       state.transportStatus = TransportStatus.UP
       if (payload.onSettled) {

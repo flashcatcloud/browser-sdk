@@ -40,7 +40,11 @@ export function getInitCookie(name: string) {
   if (!initCookieParsed) {
     initCookieParsed = findCommaSeparatedValues(readDocumentCookie())
   }
-  return initCookieParsed.get(name)
+  const value = initCookieParsed.get(name)
+  if (value === '') {
+    return
+  }
+  return value
 }
 
 /**

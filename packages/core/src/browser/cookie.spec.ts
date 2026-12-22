@@ -32,6 +32,14 @@ describe('cookie', () => {
       mockUnreadableCookies()
       expect(getInitCookie('foo')).toBeUndefined()
     })
+
+    it('returns undefined when the cookie value is empty', () => {
+      document.cookie = 'empty_init_cookie='
+      registerCleanupTask(() => {
+        document.cookie = 'empty_init_cookie=;expires=Thu, 01 Jan 1970 00:00:00 GMT'
+      })
+      expect(getInitCookie('empty_init_cookie')).toBeUndefined()
+    })
   })
 
   describe('getCookie', () => {

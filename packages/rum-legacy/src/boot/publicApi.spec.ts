@@ -663,6 +663,7 @@ describe('public api', () => {
       'setViewContextProperty',
       'getViewContext',
       'addTiming',
+      'setViewLoadingTime',
       'addFeatureFlagEvaluation',
       'getSessionReplayLink',
       'startSessionReplayRecording',

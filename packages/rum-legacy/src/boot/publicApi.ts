@@ -396,6 +396,7 @@ export function makeRumLegacyPublicApi() {
     setViewContextProperty: monitor(() => undefined),
     getViewContext: monitor(() => ({})),
     addTiming: monitor(() => undefined),
+    setViewLoadingTime: monitor(() => undefined),
     addFeatureFlagEvaluation: monitor(() => undefined),
     getSessionReplayLink: monitor(() => undefined),
     startSessionReplayRecording: monitor(() => undefined),
