@@ -66,6 +66,7 @@ export {
 export type { HttpRequest, Payload, FlushEvent, FlushReason, PendingMessages } from './transport'
 export {
   createHttpRequest,
+  RetryPolicy,
   canUseEventBridge,
   getEventBridge,
   bridgeSupports,
@@ -78,6 +79,7 @@ export type { Encoder, EncoderResult } from './tools/encoder'
 export { createIdentityEncoder } from './tools/encoder'
 export * from './tools/utils/urlPolyfill'
 export * from './tools/utils/timeUtils'
+export * from './tools/utils/timezone'
 export * from './tools/utils/arrayUtils'
 export * from './tools/serialisation/sanitize'
 export * from './tools/getGlobalObject'

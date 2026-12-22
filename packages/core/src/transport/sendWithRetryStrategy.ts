@@ -6,6 +6,7 @@ import { isServerError } from '../tools/utils/responseUtils'
 import type { RawError } from '../domain/error/error.types'
 import { ErrorSource } from '../domain/error/error.types'
 import type { Payload, HttpResponse } from './httpRequest'
+import { RetryPolicy } from './retryPolicy'
 
 export const MAX_ONGOING_BYTES_COUNT = 80 * ONE_KIBI_BYTE
 export const MAX_ONGOING_REQUESTS = 32
@@ -28,8 +29,10 @@ export interface RetryState {
   transportStatus: TransportStatus
   currentBackoffTime: number
   bandwidthMonitor: ReturnType<typeof newBandwidthMonitor>
+  endpointResponded: boolean
   queuedPayloads: ReturnType<typeof newPayloadQueue>
   queueFullReported: boolean
+  retryPolicy: RetryPolicy
 }
 
 type SendStrategy = (payload: Payload, onResponse: (r: HttpResponse) => void) => void
@@ -106,7 +109,8 @@ function send(
   state.bandwidthMonitor.add(payload)
   sendStrategy(payload, (response) => {
     state.bandwidthMonitor.remove(payload)
-    if (!shouldRetryRequest(response)) {
+    state.endpointResponded ||= response.status !== 0
+    if (!shouldRetryRequest(response, state.retryPolicy, state.endpointResponded)) {
       state.transportStatus = TransportStatus.UP
       if (payload.onSettled) {
         payload.onSettled()
@@ -147,23 +151,29 @@ function retryQueuedPayloads(
   }
 }
 
-function shouldRetryRequest(response: HttpResponse) {
+function shouldRetryRequest(response: HttpResponse, retryPolicy: RetryPolicy, endpointResponded: boolean): boolean {
   return (
     response.type !== 'opaque' &&
-    ((response.status === 0 && !navigator.onLine) ||
+    ((response.status === 0 && shouldRetryForStatus0Response(retryPolicy, endpointResponded)) ||
       response.status === 408 ||
       response.status === 429 ||
       isServerError(response.status))
   )
 }
 
-export function newRetryState(): RetryState {
+function shouldRetryForStatus0Response(retryPolicy: RetryPolicy, endpointResponded: boolean): boolean {
+  return !navigator.onLine || (retryPolicy === RetryPolicy.MINIMIZE_DATA_LOSS && endpointResponded)
+}
+
+export function newRetryState(retryPolicy: RetryPolicy): RetryState {
   return {
     transportStatus: TransportStatus.UP,
     currentBackoffTime: INITIAL_BACKOFF_TIME,
     bandwidthMonitor: newBandwidthMonitor(),
+    endpointResponded: false,
     queuedPayloads: newPayloadQueue(),
     queueFullReported: false,
+    retryPolicy,
   }
 }
 

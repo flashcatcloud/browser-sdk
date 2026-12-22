@@ -21,7 +21,13 @@ export function setCookie(name: string, value: string, expireDelay: number = 0, 
 }
 
 export function getCookie(name: string) {
-  return findCommaSeparatedValue(readDocumentCookie(), name)
+  const value = findCommaSeparatedValue(readDocumentCookie(), name)
+
+  if (value === '') {
+    return
+  }
+
+  return value
 }
 
 let initCookieParsed: Map<string, string> | undefined
@@ -34,7 +40,11 @@ export function getInitCookie(name: string) {
   if (!initCookieParsed) {
     initCookieParsed = findCommaSeparatedValues(readDocumentCookie())
   }
-  return initCookieParsed.get(name)
+  const value = initCookieParsed.get(name)
+  if (value === '') {
+    return
+  }
+  return value
 }
 
 /**
