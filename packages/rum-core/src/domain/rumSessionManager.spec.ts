@@ -1711,7 +1711,7 @@ describe('rum session manager', () => {
           })
           const id = manager.findTrackedSession()!.id
           const state = `id=${id}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`
-          setCookie(SESSION_STORE_KEY, `lock=other-tab&${state}`, DURATION)
+          setCookie(SESSION_STORE_KEY, `lock=other-tab--${Date.now()}&${state}`, DURATION)
           if (mark === 'error') {
             manager.setSessionHasError(id)
           } else {
@@ -1738,7 +1738,7 @@ describe('rum session manager', () => {
         const id = manager.findTrackedSession()!.id
         setCookie(
           SESSION_STORE_KEY,
-          `lock=other-tab&id=${id}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`,
+          `lock=other-tab--${Date.now()}&id=${id}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`,
           DURATION
         )
         manager[force]()
@@ -1756,7 +1756,7 @@ describe('rum session manager', () => {
         const id = manager.findTrackedSession()!.id
         setCookie(
           SESSION_STORE_KEY,
-          `lock=other-tab&id=${id}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`,
+          `lock=other-tab--${Date.now()}&id=${id}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`,
           DURATION
         )
         manager[force]()
@@ -1823,7 +1823,11 @@ describe('rum session manager', () => {
       const sessionId = sessionManager.findTrackedSession()!.id
 
       // another tab holds the store lock, so the write is deferred through retries
-      setCookie(SESSION_STORE_KEY, `lock=other-tab&id=${sessionId}&rum=3`, DURATION)
+      setCookie(
+        SESSION_STORE_KEY,
+        `lock=other-tab--${Date.now()}&id=${sessionId}&rum=3&created=${Date.now()}&expire=${Date.now() + DURATION}`,
+        DURATION
+      )
 
       sessionManager.setSessionHasError(sessionId)
 

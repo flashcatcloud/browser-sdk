@@ -5,7 +5,10 @@ import type { LogsConfiguration } from './configuration'
 export const LOGS_SESSION_KEY = 'logs'
 
 export interface LogsSessionManager {
-  findTrackedSession: (startTime?: RelativeTime, options?: { returnInactive: boolean }) => LogsSession | undefined
+  findTrackedSession: (
+    startTime?: RelativeTime,
+    options?: { returnInactive?: boolean; maxAge?: number }
+  ) => LogsSession | undefined
   expireObservable: Observable<void>
 }
 
@@ -30,7 +33,7 @@ export function startLogsSessionManager(
     trackingConsentState
   )
   return {
-    findTrackedSession: (startTime?: RelativeTime, options = { returnInactive: false }) => {
+    findTrackedSession: (startTime?: RelativeTime, options?: { returnInactive?: boolean; maxAge?: number }) => {
       const session = sessionManager.findSession(startTime, options)
       return session && session.trackingType === LoggerTrackingType.TRACKED
         ? {

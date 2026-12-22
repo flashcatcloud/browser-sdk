@@ -1,6 +1,6 @@
 import type { Clock } from '../../../test'
-import { expireCookie, mockClock, getSessionState } from '../../../test'
-import { setCookie } from '../../browser/cookie'
+import { expireCookie, mockClock, mockUnreadableCookies, getSessionState, registerCleanupTask } from '../../../test'
+import { resetCurrentSiteCache, setCookie } from '../../browser/cookie'
 import type { InitConfiguration, Configuration } from '../configuration'
 import { display } from '../../tools/display'
 import type { SessionStore } from './sessionStore'
@@ -68,6 +68,25 @@ describe('session store', () => {
       it('returns undefined when cookies are not available', () => {
         disableCookies()
         const sessionStoreStrategyType = selectSessionStoreStrategyType(DEFAULT_INIT_CONFIGURATION)
+        expect(sessionStoreStrategyType).toBeUndefined()
+      })
+
+      it('returns undefined when document.cookie is not accessible', () => {
+        spyOn(display, 'error')
+        mockUnreadableCookies()
+        const sessionStoreStrategyType = selectSessionStoreStrategyType(DEFAULT_INIT_CONFIGURATION)
+        expect(sessionStoreStrategyType).toBeUndefined()
+      })
+
+      it('returns undefined when document.cookie is not accessible and trackSessionAcrossSubdomains is enabled', () => {
+        spyOn(display, 'error')
+        resetCurrentSiteCache()
+        registerCleanupTask(resetCurrentSiteCache)
+        mockUnreadableCookies()
+        const sessionStoreStrategyType = selectSessionStoreStrategyType({
+          ...DEFAULT_INIT_CONFIGURATION,
+          trackSessionAcrossSubdomains: true,
+        })
         expect(sessionStoreStrategyType).toBeUndefined()
       })
 

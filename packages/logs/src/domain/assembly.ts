@@ -35,8 +35,16 @@ export function startLogsAssembly(
     LifeCycleEventType.RAW_LOG_COLLECTED,
     ({ rawLogsEvent, messageContext = undefined, savedCommonContext = undefined, domainContext }) => {
       const startTime = getRelativeTime(rawLogsEvent.date)
+      // Used to attach a (fresh, safe-to-reference) session id: subject to the default
+      // TRACKED_SESSION_MAX_AGE, so it becomes undefined once the session is too old to reference.
       const session = sessionManager.findTrackedSession(startTime)
-      const shouldSendLog = sessionManager.findTrackedSession(startTime, { returnInactive: true })
+      // Used for the discard decision: unlike `session` above, this ignores session age (logs
+      // should keep being sent indefinitely, with or without a session, once a session was
+      // legitimately tracked here) but still respects sampling.
+      const shouldSendLog = sessionManager.findTrackedSession(startTime, {
+        returnInactive: true,
+        maxAge: Infinity,
+      })
 
       if (!shouldSendLog) {
         return

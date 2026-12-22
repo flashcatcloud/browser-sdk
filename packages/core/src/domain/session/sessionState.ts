@@ -1,5 +1,6 @@
 import { isEmptyObject } from '../../tools/utils/objectUtils'
 import { objectEntries } from '../../tools/utils/polyfills'
+import type { TimeStamp } from '../../tools/utils/timeUtils'
 import { dateNow } from '../../tools/utils/timeUtils'
 import type { Configuration } from '../configuration'
 import { SESSION_EXPIRATION_DELAY, SESSION_TIME_OUT_DELAY } from './sessionConstants'
@@ -36,6 +37,11 @@ export function isSessionStarted(session: SessionState) {
   return !isSessionInNotStartedState(session)
 }
 
+export function getCreatedDate(state: SessionState): TimeStamp | undefined {
+  const createdDate = state.created && Number(state.created)
+  return createdDate ? (createdDate as TimeStamp) : undefined
+}
+
 /**
  * The moment the session actually stops being usable: whichever comes first, the sliding
  * inactivity deadline or the hard cap counted from when the session was created.
@@ -54,7 +60,7 @@ export function getExpireDate(state: SessionState): number | undefined {
   if (!expireDate) {
     return
   }
-  const createdDate = state.created && Number(state.created)
+  const createdDate = getCreatedDate(state)
   if (createdDate) {
     return Math.min(expireDate, createdDate + SESSION_TIME_OUT_DELAY)
   }

@@ -1,20 +1,20 @@
 import { Observable } from '../../tools/observable'
 import type { Context } from '../../tools/serialisation/context'
 import { createValueHistory } from '../../tools/valueHistory'
-import type { RelativeTime } from '../../tools/utils/timeUtils'
-import { relativeNow, clocksOrigin, ONE_MINUTE } from '../../tools/utils/timeUtils'
+import type { RelativeTime, TimeStamp } from '../../tools/utils/timeUtils'
+import { relativeNow, clocksOrigin, timeStampNow, ONE_HOUR, ONE_MINUTE } from '../../tools/utils/timeUtils'
 import { DOM_EVENT, addEventListener, addEventListeners } from '../../browser/addEventListener'
 import { clearInterval, setInterval } from '../../tools/timer'
 import type { Configuration } from '../configuration'
 import type { TrackingConsentState } from '../trackingConsent'
-import { SESSION_TIME_OUT_DELAY } from './sessionConstants'
 import { startSessionStore } from './sessionStore'
 import type { SessionState } from './sessionState'
+import { getCreatedDate } from './sessionState'
 
 export interface SessionManager<TrackingType extends string> {
   findSession: (
     startTime?: RelativeTime,
-    options?: { returnInactive: boolean }
+    options?: { returnInactive?: boolean; maxAge?: number }
   ) => SessionContext<TrackingType> | undefined
   renewObservable: Observable<void>
   expireObservable: Observable<void>
@@ -34,10 +34,27 @@ export interface SessionContext<TrackingType extends string> extends Context {
    */
   hasError: boolean
   anonymousId: string | undefined
+  createdAt: TimeStamp
 }
 
 export const VISIBILITY_CHECK_DELAY = ONE_MINUTE
-const SESSION_CONTEXT_TIMEOUT_DELAY = SESSION_TIME_OUT_DELAY
+
+// Arbitrary value to cap memory consumption for very long-lived pages with many session
+// renewals. Entries are *not* evicted based on elapsed time: an idle session's sole (closed)
+// entry must survive indefinitely so browser-logs can keep sending logs after it expires, with
+// or without a session attached (see packages/logs/src/domain/assembly.ts).
+const MAX_SESSION_CONTEXT_HISTORY_ENTRIES = 1000
+
+// Maximum duration for which we can send data related to a session.
+//
+// The backend behavior depends on how old the session is when it receives an event:
+// - Session started < 4h ago: the backend updates the session normally.
+// - Session started between 4h and 24h ago: the backend ignores the event (safe).
+// - Session started > 24h ago: the backend recreates a session with that id (problematic).
+//
+// We choose 12h as a threshold — safely between 4h and 24h — to avoid both recreating
+// sessions and discarding too many legitimate late events.
+export const TRACKED_SESSION_MAX_AGE = ONE_HOUR * 12
 let stopCallbacks: Array<() => void> = []
 
 export function startSessionManager<TrackingType extends string>(
@@ -59,7 +76,7 @@ export function startSessionManager<TrackingType extends string>(
   stopCallbacks.push(() => sessionStore.stop())
 
   const sessionContextHistory = createValueHistory<SessionContext<TrackingType>>({
-    expireDelay: SESSION_CONTEXT_TIMEOUT_DELAY,
+    maxEntries: MAX_SESSION_CONTEXT_HISTORY_ENTRIES,
   })
   stopCallbacks.push(() => sessionContextHistory.stop())
 
@@ -94,17 +111,25 @@ export function startSessionManager<TrackingType extends string>(
   trackResume(configuration, () => sessionStore.restartSession())
 
   function buildSessionContext() {
+    const session = sessionStore.getSession()
     return {
-      id: sessionStore.getSession().id!,
-      trackingType: sessionStore.getSession()[productKey] as TrackingType,
-      isReplayForced: !!sessionStore.getSession().forcedReplay,
-      hasError: !!sessionStore.getSession().hasError,
-      anonymousId: sessionStore.getSession().anonymousId,
+      id: session.id!,
+      trackingType: session[productKey] as TrackingType,
+      isReplayForced: !!session.forcedReplay,
+      hasError: !!session.hasError,
+      anonymousId: session.anonymousId,
+      createdAt: getCreatedDate(session) ?? timeStampNow(),
     }
   }
 
   return {
-    findSession: (startTime, options) => sessionContextHistory.find(startTime, options),
+    findSession: (startTime, { returnInactive = false, maxAge = TRACKED_SESSION_MAX_AGE } = {}) => {
+      const session = sessionContextHistory.find(startTime, { returnInactive })
+      if (!session || timeStampNow() - session.createdAt > maxAge) {
+        return
+      }
+      return session
+    },
     renewObservable,
     expireObservable,
     sessionStateUpdateObservable: sessionStore.sessionStateUpdateObservable,

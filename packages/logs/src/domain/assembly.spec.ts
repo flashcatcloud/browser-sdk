@@ -94,6 +94,26 @@ describe('startLogsAssembly', () => {
     expect(serverLogs.length).toEqual(1)
   })
 
+  it('should check session tracking with maxAge Infinity so logs keep sending after session ages out', () => {
+    const findTrackedSessionSpy = spyOn(sessionManager, 'findTrackedSession').and.callFake((_startTime, options) => {
+      if (options?.returnInactive && options?.maxAge === Infinity) {
+        return { id: SESSION_ID }
+      }
+      return undefined
+    })
+
+    lifeCycle.notify(LifeCycleEventType.RAW_LOG_COLLECTED, {
+      rawLogsEvent: DEFAULT_MESSAGE,
+    })
+
+    expect(findTrackedSessionSpy).toHaveBeenCalledWith(jasmine.anything(), {
+      returnInactive: true,
+      maxAge: Infinity,
+    })
+    expect(serverLogs.length).toEqual(1)
+    expect(serverLogs[0].session_id).toBeUndefined()
+  })
+
   it('should send if beforeSend returned undefined', () => {
     beforeSend = () => undefined
     lifeCycle.notify(LifeCycleEventType.RAW_LOG_COLLECTED, {

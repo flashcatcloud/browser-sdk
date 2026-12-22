@@ -1,11 +1,5 @@
 import type { CookieStore } from '@flashcatcloud/browser-core'
-import {
-  setInterval,
-  clearInterval,
-  Observable,
-  ONE_SECOND,
-  findCommaSeparatedValue,
-} from '@flashcatcloud/browser-core'
+import { setInterval, clearInterval, Observable, ONE_SECOND, getCookie } from '@flashcatcloud/browser-core'
 
 export interface CookieStoreWindow extends Window {
   cookieStore?: CookieStore
@@ -24,9 +18,9 @@ export function createCookieObservable(cookieName: string) {
 }
 
 function watchCookieStrategy(cookieName: string, callback: (event: string | undefined) => void) {
-  const previousCookieValue = findCommaSeparatedValue(document.cookie, cookieName)
+  const previousCookieValue = getCookie(cookieName)
   const watchCookieIntervalId = setInterval(() => {
-    const cookieValue = findCommaSeparatedValue(document.cookie, cookieName)
+    const cookieValue = getCookie(cookieName)
     if (cookieValue !== previousCookieValue) {
       callback(cookieValue)
     }
