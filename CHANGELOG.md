@@ -18,6 +18,36 @@
 
 ---
 
+## v0.8.3
+
+**Public Changes:**
+
+- ✨ [RUM] include browser locale (`device.locale`, `device.locales`) and time zone (`device.time_zone`) on view events. [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] retry Session Replay uploads on transient network errors (`status === 0`) once the intake endpoint has responded, reducing dropped replay segments. [RUM]
+- 🐛 [RUM] [LOGS] avoid throwing a `TypeError` in the background task queue when a host page overrides `requestIdleCallback` and omits the `deadline` argument. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] handle cookie names containing regex special characters, and return `undefined` consistently for empty cookie values in `getCookie` and `getInitCookie`. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] keep primitive values unchanged during sanitization even if a host page modifies prototype `toJSON` methods. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] validate and sanitize view names passed to `startView()` and `setViewName()`, and drop custom duration vitals with negative durations. [RUM] [RUM-REACT] [RUM-SLIM]
+
+**Internal Changes:**
+
+- ✨ [RUM-10223] Add locale and timezone data to view event ([#3598](https://github.com/DataDog/browser-sdk/pull/3598)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Sanitize and validate name in startView/setViewName ([#4969](https://github.com/DataDog/browser-sdk/pull/4969)) [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 Keep primitive values unchanged during sanitization ([#4881](https://github.com/DataDog/browser-sdk/pull/4881)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- fix 🐛: fix regexp for cookie parsing ([#4527](https://github.com/DataDog/browser-sdk/pull/4527)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 fix reading cookies containing special characters ([#4066](https://github.com/DataDog/browser-sdk/pull/4066)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Handle null deadline in taskQueue requestIdleCallback ([#4497](https://github.com/DataDog/browser-sdk/pull/4497)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- [PROF-13950] ⚡️ Use lazy initialization for getTimeZone [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- Merge pull request #90 from flashcatcloud/fix/upstream-reliability-and-locale
+- fix: align getInitCookie empty value and retry assignment style [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- test: format synced files and wait microtasks in httpRequest retry specs [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- fix(replay): Retry session replay uploads after network errors ([#5334](https://github.com/DataDog/browser-sdk/pull/5334)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- fix(rum): Drop duration vitals with a negative duration ([#5317](https://github.com/DataDog/browser-sdk/pull/5317)) [RUM] [RUM-REACT] [RUM-SLIM]
+- Merge pull request #88 from flashcatcloud/fix/taskqueue-null-deadline
+- Merge pull request #73 from flashcatcloud/feat/npm-trusted-publishing
+- ci(release): publish to npm only from the npm-publish environment
+- ci(release): publish to npm through Trusted Publishing
+
 ## v0.8.2
 
 **Public Changes:**
