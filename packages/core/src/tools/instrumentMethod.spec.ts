@@ -15,7 +15,6 @@ describe('instrumentMethod', () => {
 
     expect(object.method).not.toBe(original)
   })
-
   ;[false, true].forEach((configurable) => {
     it(`skips a non-writable method with configurable: ${configurable}`, () => {
       const object = { method: () => 1 }
