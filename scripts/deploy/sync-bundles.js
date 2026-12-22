@@ -9,7 +9,7 @@ const { printLog, printError, runMain } = require('../lib/executionUtils')
  * reads what that one publishes, and a download tool has no business editing the release path to
  * get its bearings. If the bucket layout ever moves, these move with it.
  */
-const CDN_HOST = 'static.flashcat.cloud'
+const CDN_HOST = 'static.flashduty.com'
 const CDN_DIRECTORIES = {
   prod: '/browser-sdk',
   staging: '/browser-sdk-staging',

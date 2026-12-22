@@ -45,8 +45,8 @@ names, which those engines cannot even parse and no runtime guard could catch.
 Released bundles are served from the CDN under the directory of the release they belong to:
 
 ```
-https://static.flashcat.cloud/browser-sdk/<version>/fc-rum-legacy.js
-https://static.flashcat.cloud/browser-sdk/<version>/flashcat-rum.js
+https://static.flashduty.com/browser-sdk/<version>/fc-rum-legacy.js
+https://static.flashduty.com/browser-sdk/<version>/flashcat-rum.js
 ```
 
 `<version>` is the release tag, `v` prefix included. The [SDK versions page](https://docs.flashcat.cloud/en/rum/sdk/versions) is where to

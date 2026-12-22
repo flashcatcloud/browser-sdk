@@ -22,7 +22,7 @@ This repository contains several packages:
 ## CDN bundle
 
 ```
-https://static.flashcat.cloud/browser-sdk/<version>/flashcat-rum.js
+https://static.flashduty.com/browser-sdk/<version>/flashcat-rum.js
 ```
 
 `<version>` is the release tag, `v` prefix included. The [SDK versions page][versions] is where to

@@ -10,12 +10,12 @@ const AWS_CONFIG = {
   prod: {
     dir: '/browser-sdk',
     endpoint: 'flashduty-public.oss-cn-beijing.aliyuncs.com',
-    cdnURL: 'static.flashcat.cloud',
+    cdnURL: 'static.flashduty.com',
   },
   staging: {
     dir: '/browser-sdk-staging',
     endpoint: 'flashduty-public.oss-cn-beijing.aliyuncs.com',
-    cdnURL: 'static.flashcat.cloud',
+    cdnURL: 'static.flashduty.com',
   },
 }
 
