@@ -18,6 +18,17 @@
 
 ---
 
+## v0.8.1
+
+**Public Changes:**
+
+- 🐛 [RUM] fix an issue where enabling `compressIntakeRequests` could corrupt the next compressed batch or send pending data twice after a page-exit flush. [RUM]
+
+**Internal Changes:**
+
+- 🐛 [RUM-11439] Fix deflate encoder sending data twice in some cases ([#3806](https://github.com/DataDog/browser-sdk/pull/3806)) [RUM]
+- Merge pull request #85 from flashcatcloud/fix/deflate-finish-sync-upstream
+
 ## v0.8.0
 
 **Public Changes:**
