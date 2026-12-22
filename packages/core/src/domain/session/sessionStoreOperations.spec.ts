@@ -22,7 +22,7 @@ describe('sessionStoreOperations', () => {
   const now = Date.now()
 
   beforeEach(() => {
-    // Both stamps are required for a session to read as live in this fork, so fixtures carry them.
+    // Both stamps are required for a session to read as live, so the fixtures carry them.
     initialSession = { id: '123', created: String(now), expire: String(now + SESSION_EXPIRATION_DELAY) }
     otherSession = { id: '456', created: String(now + 100), expire: String(now + SESSION_EXPIRATION_DELAY) }
     processSpy = jasmine.createSpy('process')

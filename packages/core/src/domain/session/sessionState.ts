@@ -37,6 +37,11 @@ export function isSessionStarted(session: SessionState) {
   return !isSessionInNotStartedState(session)
 }
 
+export function getCreatedDate(state: SessionState): TimeStamp | undefined {
+  const createdDate = state.created && Number(state.created)
+  return createdDate ? (createdDate as TimeStamp) : undefined
+}
+
 /**
  * The moment the session actually stops being usable: whichever comes first, the sliding
  * inactivity deadline or the hard cap counted from when the session was created.
@@ -50,17 +55,12 @@ export function isSessionStarted(session: SessionState) {
  * pages and multi-tab scenarios", #4531); their SessionManager rewrite makes the commit itself
  * unmergeable here, so only the rule is carried over.
  */
-export function getCreatedDate(state: SessionState): TimeStamp | undefined {
-  const createdDate = state.created && Number(state.created)
-  return createdDate ? (createdDate as TimeStamp) : undefined
-}
-
 export function getExpireDate(state: SessionState): number | undefined {
   const expireDate = state.expire && Number(state.expire)
   if (!expireDate) {
     return
   }
-  const createdDate = state.created && Number(state.created)
+  const createdDate = getCreatedDate(state)
   if (createdDate) {
     return Math.min(expireDate, createdDate + SESSION_TIME_OUT_DELAY)
   }

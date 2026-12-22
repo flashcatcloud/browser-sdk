@@ -2,7 +2,7 @@ import { Observable } from '../../tools/observable'
 import type { Context } from '../../tools/serialisation/context'
 import { createValueHistory } from '../../tools/valueHistory'
 import type { RelativeTime, TimeStamp } from '../../tools/utils/timeUtils'
-import { relativeNow, clocksOrigin, dateNow, timeStampNow, ONE_HOUR, ONE_MINUTE } from '../../tools/utils/timeUtils'
+import { relativeNow, clocksOrigin, timeStampNow, ONE_HOUR, ONE_MINUTE } from '../../tools/utils/timeUtils'
 import { DOM_EVENT, addEventListener, addEventListeners } from '../../browser/addEventListener'
 import { clearInterval, setInterval } from '../../tools/timer'
 import type { Configuration } from '../configuration'
@@ -43,7 +43,7 @@ export const VISIBILITY_CHECK_DELAY = ONE_MINUTE
 // renewals. Entries are *not* evicted based on elapsed time: an idle session's sole (closed)
 // entry must survive indefinitely so browser-logs can keep sending logs after it expires, with
 // or without a session attached (see packages/logs/src/domain/assembly.ts).
-export const MAX_SESSION_CONTEXT_HISTORY_ENTRIES = 1000
+const MAX_SESSION_CONTEXT_HISTORY_ENTRIES = 1000
 
 // Maximum duration for which we can send data related to a session.
 //
@@ -125,7 +125,7 @@ export function startSessionManager<TrackingType extends string>(
   return {
     findSession: (startTime, { returnInactive = false, maxAge = TRACKED_SESSION_MAX_AGE } = {}) => {
       const session = sessionContextHistory.find(startTime, { returnInactive })
-      if (!session || dateNow() - session.createdAt > maxAge) {
+      if (!session || timeStampNow() - session.createdAt > maxAge) {
         return
       }
       return session

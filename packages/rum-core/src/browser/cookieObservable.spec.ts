@@ -1,7 +1,7 @@
 import type { Subscription } from '@flashcatcloud/browser-core'
 import { ONE_MINUTE, deleteCookie, setCookie } from '@flashcatcloud/browser-core'
 import type { Clock } from '@flashcatcloud/browser-core/test'
-import { mockClock } from '@flashcatcloud/browser-core/test'
+import { mockClock, mockUnreadableCookies } from '@flashcatcloud/browser-core/test'
 import { WATCH_COOKIE_INTERVAL_DELAY, createCookieObservable } from './cookieObservable'
 
 const COOKIE_NAME = 'cookie_name'
@@ -49,5 +49,17 @@ describe('cookieObservable', () => {
     clock.tick(WATCH_COOKIE_INTERVAL_DELAY)
 
     expect(cookieChange).toBeUndefined()
+  })
+
+  it('should not throw when document.cookie is not accessible', () => {
+    mockUnreadableCookies()
+    const observable = createCookieObservable(COOKIE_NAME)
+    const spy = jasmine.createSpy()
+
+    expect(() => {
+      subscription = observable.subscribe(spy)
+      clock.tick(WATCH_COOKIE_INTERVAL_DELAY)
+    }).not.toThrow()
+    expect(spy).not.toHaveBeenCalled()
   })
 })
