@@ -92,6 +92,7 @@ describe('activePing', () => {
 
   describe('the report', () => {
     it('is sent once at start, carrying the anonymous id as the device', () => {
+      startClock()
       start()
 
       expect(requests.length).toBe(1)
