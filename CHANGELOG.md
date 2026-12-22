@@ -18,6 +18,38 @@
 
 ---
 
+## v0.8.2
+
+**Public Changes:**
+
+- 🐛 [RUM] [LOGS] send intermediate batches flushed on page exit via `sendBeacon`, and split oversized plain-text page-exit batches across multiple beacons so events are not cancelled during unload. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] stop postponing the 30-second flush timer when repeatedly upserting the same view. [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] finalize ongoing click actions on all page-exit events (`beforeunload`, `visibilitychange` hidden, `freeze`) so clicks triggering navigation are not lost. [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] raise the retry queue limit from 3 MiB to 20 MiB to reduce dropped uploads under network instability, especially for Session Replay. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM] [LOGS] prevent stale Chromium session cookie locks from blocking session writes across tabs by expiring locks after 1 second, and stop attaching sessions older than 12 hours. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [LOGS] keep sending browser logs on long-lived pages after a session expires instead of dropping them 4 hours after expiration. [LOGS]
+- 🐛 [RUM] [LOGS] handle inaccessible `document.cookie` (e.g. sandboxed iframes), skip read-only method instrumentation, preserve `fetch(url)` call arity, restore host `toJSON` hooks on `sanitize` errors, and avoid stack overflows on large Session Replay DOM mutations. [LOGS] [RUM] [RUM-REACT] [RUM-SLIM]
+
+**Internal Changes:**
+
+- 🐛 Don't break SDK init when document.cookie is not accessible ([#5178](https://github.com/DataDog/browser-sdk/pull/5178)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Avoid adding an undefined argument to fetch calls ([#5159](https://github.com/DataDog/browser-sdk/pull/5159)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Skip instrumentation of read-only properties ([#5049](https://github.com/DataDog/browser-sdk/pull/5049)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 fix logs not being sent long after session expiration ([#4839](https://github.com/DataDog/browser-sdk/pull/4839)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 make sure we never send data for very old sessions ([#4462](https://github.com/DataDog/browser-sdk/pull/4462)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 Restore sanitize toJSON hooks after failures ([#4750](https://github.com/DataDog/browser-sdk/pull/4750)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [PANA-7563] Fix maximum call stack exceeded error when processing mutations ([#4694](https://github.com/DataDog/browser-sdk/pull/4694)) [RUM]
+- 🐛 [RUM-13693] make sure click actions are sent on page exit ([#4070](https://github.com/DataDog/browser-sdk/pull/4070)) [RUM] [RUM-REACT] [RUM-SLIM]
+- 🐛 [RUM-10366] mitigate cookie dead lock ([#3637](https://github.com/DataDog/browser-sdk/pull/3637)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [RUM-19391] Send oversized page-exit batches as several beacons ([#5218](https://github.com/DataDog/browser-sdk/pull/5218)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 make sure we don't postpone batch indefinitely when upserting a view ([#4583](https://github.com/DataDog/browser-sdk/pull/4583)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [RUM-15239] Fix penultimate batch lost on unload when batch is near size limit ([#4385](https://github.com/DataDog/browser-sdk/pull/4385)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- 🐛 [PANA-3960] Allow more queued request data for better session replay reliability ([#3807](https://github.com/DataDog/browser-sdk/pull/3807)) [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- Merge pull request #87 from flashcatcloud/fix/upstream-p0-reliability
+- Merge pull request #86 from flashcatcloud/fix/upstream-transport-reliability
+- fix(rum-core): route cookieObservable through getCookie and clean up session helpers [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+- test: adapt session lock fixtures and formatting for P0 upstream sync [FLAGGING] [LOGS] [RUM] [RUM-REACT] [RUM-SLIM] [WORKER]
+
 ## v0.8.1
 
 **Public Changes:**
