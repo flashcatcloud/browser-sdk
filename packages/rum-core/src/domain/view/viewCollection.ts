@@ -1,5 +1,12 @@
 import type { Duration, ServerDuration, Observable } from '@flashcatcloud/browser-core'
-import { getTimeZone, DISCARDED, HookNames, isEmptyObject, mapValues, toServerDuration } from '@flashcatcloud/browser-core'
+import {
+  getTimeZone,
+  DISCARDED,
+  HookNames,
+  isEmptyObject,
+  mapValues,
+  toServerDuration,
+} from '@flashcatcloud/browser-core'
 import { discardNegativeDuration } from '../discardNegativeDuration'
 import type { RecorderApi } from '../../boot/rumPublicApi'
 import type { RawRumViewEvent, ViewPerformanceData } from '../../rawRumEvent.types'

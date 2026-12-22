@@ -270,7 +270,12 @@ describe('sendWithRetryStrategy', () => {
       retryPolicy: RetryPolicy.MINIMIZE_DATA_LOSS,
       endpointResponded: true,
     },
-    { expectRetry: false, description: 'when the intake returns an opaque response:', status: 0, type: 'opaque' as const },
+    {
+      expectRetry: false,
+      description: 'when the intake returns an opaque response:',
+      status: 0,
+      type: 'opaque' as const,
+    },
     {
       expectRetry: false,
       description:

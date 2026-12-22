@@ -6,6 +6,7 @@ import {
   TOO_MANY_REQUESTS_FETCH_MOCK,
   NETWORK_ERROR_FETCH_MOCK,
   setNavigatorOnLine,
+  wait,
 } from '../../test'
 import type { Request } from '../../test'
 import type { EndpointBuilder } from '../domain/configuration'
@@ -115,9 +116,11 @@ describe('httpRequest', () => {
       const settled = jasmine.createSpy('settled')
 
       request.send({ data: '{"foo":"bar1"}', bytesCount: 10, onSettled: settled })
-      await interceptor.waitForAllFetchCalls()
+      await wait(0)
       request.send({ data: '{"foo":"bar2"}', bytesCount: 10, onSettled: settled })
+
       await interceptor.waitForAllFetchCalls()
+      await wait(0)
 
       expect(settled).toHaveBeenCalledTimes(2)
       expect(requests.length).toEqual(2)
@@ -131,7 +134,9 @@ describe('httpRequest', () => {
       const settled = jasmine.createSpy('settled')
 
       request.send({ data: '{"foo":"bar1"}', bytesCount: 10, onSettled: settled })
+
       await interceptor.waitForAllFetchCalls()
+      await wait(0)
 
       expect(settled).toHaveBeenCalledTimes(1)
       expect(requests.length).toEqual(1)
@@ -144,7 +149,7 @@ describe('httpRequest', () => {
       request = createHttpRequest(endpointBuilder, BATCH_BYTES_LIMIT, noop, RetryPolicy.MINIMIZE_DATA_LOSS)
 
       request.send({ data: '{"foo":"bar1"}', bytesCount: 10 })
-      await interceptor.waitForAllFetchCalls()
+      await wait(0)
       request.send({ data: '{"foo":"bar2"}', bytesCount: 10 })
 
       await interceptor.waitForAllFetchCalls()
