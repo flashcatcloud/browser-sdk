@@ -52,7 +52,9 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
    - Prereleases (`vX.Y.Z-beta.1`, etc.): uploads only to `/browser-sdk/v<version>/` and leaves
      `latest` untouched.
 3. **npm publish (`publish-npm`)**: publishes all public `@flashcatcloud/*` packages from the tagged
-   commit.
+   commit with `lerna publish from-package`. It authenticates through npm Trusted Publishing (see
+   below), so there is no npm token in the repository secrets, and npm attaches provenance to each
+   version.
    - Full releases publish under npm's default `latest` dist-tag.
    - Prereleases publish under their prerelease identifier dist-tag (e.g. `0.7.0-beta.1` ->
      `--dist-tag beta`) and never overwrite npm `latest`.
@@ -61,6 +63,31 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
    marked as prereleases and never become the latest release.
 5. **Notifications**: sends the DingTalk success notification only after the GitHub Release is
    published, and the failure notification when any of the jobs above fails.
+
+## npm Trusted Publishing
+
+npm accepts a publish from this repository only through Trusted Publishing: the `publish-npm` job
+asks GitHub for an OIDC token (`id-token: write`), and lerna exchanges it with npm for a one-off
+publish token per package. Nothing has to be renewed.
+
+The job runs in the GitHub environment `npm-publish`, which only admits `v*` tags (repository
+Settings → Environments). npm only trusts tokens from that environment, so a branch that edits the
+workflow cannot publish.
+
+Each public package needs a trusted publisher on npmjs.com. Add it once per package, and when a new
+public package is added, before its first release:
+
+- Package settings → **Trusted Publisher** → **GitHub Actions**
+- Organization or user: `flashcatcloud`; repository: `browser-sdk`; workflow filename:
+  `deploy-auto.yml`; environment: `npm-publish`.
+- Allowed actions: **Allow npm publish** checked (lerna publishes directly); **Allow npm dist-tag**
+  unchecked.
+
+The packages are `@flashcatcloud/browser-core`, `browser-logs`, `browser-rum`, `browser-rum-core`,
+`browser-rum-react`, `browser-rum-slim` and `browser-worker` (`yarn lerna ls` lists them).
+
+If a package has no trusted publisher, `publish-npm` fails on that package with an authentication
+error. Add the trusted publisher and re-run the failed job; packages already published are skipped.
 
 ## Post-Release Verification
 
