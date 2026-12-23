@@ -303,6 +303,12 @@ describe('formatError', () => {
 describe('scrubCustomerFrames', () => {
   it('should remove stack trace frames that are related to customer files', () => {
     ;[
+      { scrub: false, url: 'https://static.flashcat.cloud/browser-sdk/v0.8.0/flashcat-rum.js' },
+      { scrub: false, url: 'https://static.flashcat.cloud/browser-sdk-staging/v0.8.0/flashcat-rum.js' },
+      { scrub: true, url: 'https://static.flashcat.cloud/other/app.js' },
+      { scrub: false, url: 'https://static.flashduty.com/browser-sdk/v0.8.0/flashcat-rum.js' },
+      { scrub: false, url: 'https://static.flashduty.com/browser-sdk-staging/v0.8.0/flashcat-rum.js' },
+      { scrub: true, url: 'https://static.flashduty.com/other/app.js' },
       { scrub: false, url: 'https://www.datadoghq-browser-agent.com/datadog-rum-v4.js' },
       { scrub: false, url: 'https://www.datad0g-browser-agent.com/datadog-rum-v5.js' },
       { scrub: false, url: 'https://d3uc069fcn7uxw.cloudfront.net/datadog-logs-staging.js' },

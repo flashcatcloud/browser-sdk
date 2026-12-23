@@ -40,6 +40,9 @@ declare const __BUILD_ENV__SDK_VERSION__: string
 declare const __BUILD_ENV__SDK_SETUP__: string
 
 const ALLOWED_FRAME_URLS = [
+  // FLASHCAT FORK - where our bundles are served from
+  'https://static.flashcat.cloud/browser-sdk',
+  'https://static.flashduty.com/browser-sdk',
   'https://www.datadoghq-browser-agent.com',
   'https://www.datad0g-browser-agent.com',
   'https://d3uc069fcn7uxw.cloudfront.net',
