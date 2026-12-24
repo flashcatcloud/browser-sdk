@@ -6,16 +6,17 @@ const { forEachFile } = require('../lib/filesUtils')
 
 const { buildBundleFolder, packages } = require('./lib/deploymentUtils')
 
+// Both hosts serve the same bucket, but each keeps its own cache.
+const CDN_HOSTS = ['static.flashcat.cloud', 'static.flashduty.com']
+
 const AWS_CONFIG = {
   prod: {
     dir: '/browser-sdk',
     endpoint: 'flashduty-public.oss-cn-beijing.aliyuncs.com',
-    cdnURL: 'static.flashcat.cloud',
   },
   staging: {
     dir: '/browser-sdk-staging',
     endpoint: 'flashduty-public.oss-cn-beijing.aliyuncs.com',
-    cdnURL: 'static.flashcat.cloud',
   },
 }
 
@@ -56,7 +57,7 @@ async function main(env, version) {
 
   await uploadPackages(awsConfig, version, versionOptions)
   if (env === 'staging') {
-    await refreshCdnDirectory(`https://${awsConfig.cdnURL}${generateUploadPath(awsConfig, '', version)}`)
+    await refreshCdnDirectory(generateUploadPath(awsConfig, '', version))
   }
 
   if (isPrereleaseVersion(version)) {
@@ -73,7 +74,7 @@ async function main(env, version) {
   }
   await uploadPackages(awsConfig, LATEST, { headers: { 'Cache-Control': MUTABLE_CACHE_CONTROL } })
   // Prod versioned paths are new on every release, so only `latest` needs a CDN refresh here.
-  await refreshCdnDirectory(`https://${awsConfig.cdnURL}${generateUploadPath(awsConfig, '', LATEST)}`)
+  await refreshCdnDirectory(generateUploadPath(awsConfig, '', LATEST))
 }
 
 async function uploadPackages(awsConfig, version, options) {
@@ -130,7 +131,8 @@ function compareReleases(a, b) {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 }
 
-async function refreshCdnDirectory(directoryUrl) {
+async function refreshCdnDirectory(directoryPath) {
+  const directoryUrls = CDN_HOSTS.map((host) => `https://${host}${directoryPath}`)
   const config = new OpenApi.Config({
     accessKeyId: process.env.OSS_ACCESS_KEY,
     accessKeySecret: process.env.OSS_SECRET_KEY,
@@ -139,12 +141,13 @@ async function refreshCdnDirectory(directoryUrl) {
   })
   const cacheClient = new CDN.default(config)
   const refreshRequest = new CDN.RefreshObjectCachesRequest({})
-  refreshRequest.objectPath = directoryUrl
+  // The API takes several urls in one request, separated by line breaks.
+  refreshRequest.objectPath = directoryUrls.join('\n')
   refreshRequest.objectType = 'Directory'
   // Not caught: a stale `latest` would keep serving the previous release, so the deployment must fail.
   await cacheClient.refreshObjectCaches(refreshRequest)
   // The CDN applies a refresh a few minutes after accepting it.
-  printLog(`已提交cdn缓存刷新：${directoryUrl}`)
+  printLog(`已提交cdn缓存刷新：${directoryUrls.join(', ')}`)
 }
 
 function isPrereleaseVersion(version) {

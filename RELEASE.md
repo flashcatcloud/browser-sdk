@@ -49,6 +49,7 @@ Pushing a `v*` tag triggers **Automatic Deployment** (`.github/workflows/deploy-
    `https://static.flashcat.cloud/browser-sdk/v<version>/`.
    - Full releases (`vX.Y.Z`): if `<version>` is the highest published full release, also updates
      `https://static.flashcat.cloud/browser-sdk/latest/` and refreshes the CDN directory cache.
+     `static.flashduty.com` serves the same files from its own cache, which is refreshed as well.
    - Prereleases (`vX.Y.Z-beta.1`, etc.): uploads only to `/browser-sdk/v<version>/` and leaves
      `latest` untouched.
 3. **npm publish (`publish-npm`)**: publishes all public `@flashcatcloud/*` packages from the tagged
@@ -106,7 +107,8 @@ curl -sI "https://static.flashcat.cloud/browser-sdk/v0.0.0-nonexistent/flashcat-
 ```
 
 For full releases, also confirm `https://static.flashcat.cloud/browser-sdk/latest/flashcat-rum.js`
-serves the new version once the CDN cache refresh completes (typically a few minutes).
+serves the new version once the CDN cache refresh completes (typically a few minutes), and that
+`https://static.flashduty.com/browser-sdk/latest/flashcat-rum.js` does too.
 
 ## Staging Preview
 
