@@ -42,6 +42,21 @@ describe('cookie', () => {
       mockUnwritableCookies()
       expect(setCookie('foo', 'bar', 1000)).toBe(false)
     })
+
+    it('rethrows unexpected errors so SDK telemetry can observe them', () => {
+      Object.defineProperty(document, 'cookie', {
+        get: () => '',
+        set: () => {
+          throw new Error('unexpected error')
+        },
+        configurable: true,
+      })
+      registerCleanupTask(() => {
+        delete (document as any).cookie
+      })
+
+      expect(() => setCookie('foo', 'bar', 1000)).toThrowError('unexpected error')
+    })
   })
 
   describe('deleteCookie', () => {

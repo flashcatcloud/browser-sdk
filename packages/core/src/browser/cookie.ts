@@ -19,12 +19,24 @@ export function setCookie(name: string, value: string, expireDelay: number = 0, 
   const partitioned = options && options.partitioned ? ';partitioned' : ''
   // Writing document.cookie can throw SecurityError (opaque origins) or InvalidAccessError
   // (e.g. restricted WebViews) even after initial cookie authorization succeeded.
+  // Only suppress these expected DOM errors so unexpected errors still reach SDK telemetry.
   try {
     document.cookie = `${name}=${value};${expires};path=/;samesite=${sameSite}${domain}${secure}${partitioned}`
     return true
-  } catch {
+  } catch (error) {
+    if (isExpectedCookieWriteError(error)) {
+      return false
+    }
+    throw error
+  }
+}
+
+function isExpectedCookieWriteError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
     return false
   }
+  const name = (error as { name?: unknown }).name
+  return name === 'SecurityError' || name === 'InvalidAccessError'
 }
 
 export function getCookie(name: string) {
