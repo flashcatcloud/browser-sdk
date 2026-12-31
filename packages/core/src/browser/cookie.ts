@@ -9,7 +9,7 @@ export interface CookieOptions {
   domain?: string
 }
 
-export function setCookie(name: string, value: string, expireDelay: number = 0, options?: CookieOptions) {
+export function setCookie(name: string, value: string, expireDelay: number = 0, options?: CookieOptions): boolean {
   const date = new Date()
   date.setTime(date.getTime() + expireDelay)
   const expires = `expires=${date.toUTCString()}`
@@ -17,7 +17,14 @@ export function setCookie(name: string, value: string, expireDelay: number = 0, 
   const domain = options && options.domain ? `;domain=${options.domain}` : ''
   const secure = options && options.secure ? ';secure' : ''
   const partitioned = options && options.partitioned ? ';partitioned' : ''
-  document.cookie = `${name}=${value};${expires};path=/;samesite=${sameSite}${domain}${secure}${partitioned}`
+  // Writing document.cookie can throw SecurityError (opaque origins) or InvalidAccessError
+  // (e.g. restricted WebViews) even after initial cookie authorization succeeded.
+  try {
+    document.cookie = `${name}=${value};${expires};path=/;samesite=${sameSite}${domain}${secure}${partitioned}`
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function getCookie(name: string) {
@@ -63,8 +70,8 @@ export function resetInitCookies() {
   initCookieParsed = undefined
 }
 
-export function deleteCookie(name: string, options?: CookieOptions) {
-  setCookie(name, '', 0, options)
+export function deleteCookie(name: string, options?: CookieOptions): boolean {
+  return setCookie(name, '', 0, options)
 }
 
 export function areCookiesAuthorized(options: CookieOptions): boolean {
@@ -76,7 +83,9 @@ export function areCookiesAuthorized(options: CookieOptions): boolean {
     // the test cookie lifetime
     const testCookieName = `dd_cookie_test_${generateUUID()}`
     const testCookieValue = 'test'
-    setCookie(testCookieName, testCookieValue, ONE_MINUTE, options)
+    if (!setCookie(testCookieName, testCookieValue, ONE_MINUTE, options)) {
+      return false
+    }
     const isCookieCorrectlySet = getCookie(testCookieName) === testCookieValue
     deleteCookie(testCookieName, options)
     return isCookieCorrectlySet
@@ -101,14 +110,13 @@ export function getCurrentSite() {
 
     const domainLevels = window.location.hostname.split('.')
     let candidateDomain = domainLevels.pop()!
-    try {
-      while (domainLevels.length && !getCookie(testCookieName)) {
-        candidateDomain = `${domainLevels.pop()!}.${candidateDomain}`
-        setCookie(testCookieName, testCookieValue, ONE_SECOND, { domain: candidateDomain })
+    while (domainLevels.length && !getCookie(testCookieName)) {
+      candidateDomain = `${domainLevels.pop()!}.${candidateDomain}`
+      if (!setCookie(testCookieName, testCookieValue, ONE_SECOND, { domain: candidateDomain })) {
+        return undefined
       }
-      deleteCookie(testCookieName, { domain: candidateDomain })
-    } catch {
-      // Writing document.cookie throws a SecurityError in opaque-origin documents
+    }
+    if (!deleteCookie(testCookieName, { domain: candidateDomain })) {
       return undefined
     }
     getCurrentSiteCache = candidateDomain

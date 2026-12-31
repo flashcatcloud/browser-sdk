@@ -2,14 +2,59 @@ import { mockUnreadableCookies, registerCleanupTask } from '../../test'
 import { display } from '../tools/display'
 import {
   areCookiesAuthorized,
+  deleteCookie,
   getCookie,
   getCurrentSite,
   getInitCookie,
   resetCurrentSiteCache,
   resetInitCookies,
+  setCookie,
 } from './cookie'
 
+function mockUnwritableCookies() {
+  Object.defineProperty(document, 'cookie', {
+    get: () => '',
+    set: () => {
+      throw new DOMException('The object does not support the operation or argument.', 'InvalidAccessError')
+    },
+    configurable: true,
+  })
+  registerCleanupTask(() => {
+    delete (document as any).cookie
+  })
+}
+
 describe('cookie', () => {
+  describe('setCookie', () => {
+    it('returns true when writing document.cookie succeeds', () => {
+      registerCleanupTask(() => {
+        document.cookie = 'writable_cookie=;expires=Thu, 01 Jan 1970 00:00:00 GMT'
+      })
+      expect(setCookie('writable_cookie', 'bar', 1000)).toBe(true)
+    })
+
+    it('returns false without throwing when document.cookie is not accessible', () => {
+      mockUnreadableCookies()
+      expect(setCookie('foo', 'bar', 1000)).toBe(false)
+    })
+
+    it('returns false without throwing when writing document.cookie throws InvalidAccessError', () => {
+      mockUnwritableCookies()
+      expect(setCookie('foo', 'bar', 1000)).toBe(false)
+    })
+  })
+
+  describe('deleteCookie', () => {
+    it('returns true when deleting a cookie succeeds', () => {
+      expect(deleteCookie('writable_cookie')).toBe(true)
+    })
+
+    it('returns false without throwing when writing document.cookie throws', () => {
+      mockUnwritableCookies()
+      expect(deleteCookie('foo')).toBe(false)
+    })
+  })
+
   describe('getCurrentSite', () => {
     beforeEach(() => {
       resetCurrentSiteCache()
@@ -18,6 +63,11 @@ describe('cookie', () => {
 
     it('returns undefined when document.cookie is not accessible', () => {
       mockUnreadableCookies()
+      expect(getCurrentSite()).toBeUndefined()
+    })
+
+    it('returns undefined when writing document.cookie throws', () => {
+      mockUnwritableCookies()
       expect(getCurrentSite()).toBeUndefined()
     })
   })
@@ -56,6 +106,12 @@ describe('cookie', () => {
 
       expect(areCookiesAuthorized({})).toBe(false)
       expect(displayErrorSpy).toHaveBeenCalledOnceWith(jasmine.any(DOMException))
+    })
+
+    it('returns false without throwing when writing document.cookie throws', () => {
+      mockUnwritableCookies()
+
+      expect(areCookiesAuthorized({})).toBe(false)
     })
   })
 })
